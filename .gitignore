@@ -1,0 +1,50 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.eggs/
+build/
+dist/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Virtual environments
+.venv/
+.venv-*/
+venv/
+
+# Upstream clones and downloaded papers are reproducible via scripts/fetch_*.py
+# and are deliberately kept out of version control (size + licensing).
+vendor/repositories/*/
+research/papers/*.pdf
+research/documentation/*.pdf
+research/documentation/*.html
+
+# Runtime artefacts
+*.h5
+*.chk
+*.npy
+*.npz
+*.mmap
+.hyperqc_cache/
+scratch/
+tmp/
+reports/raw/
+*.log
+nsys_*/
+*.nsys-rep
+*.qdrep
+
+# Editors / OS
+.vscode/
+.idea/
+Thumbs.db
+.DS_Store
+
+# Secrets
+.env
+*.pem
+credentials.json

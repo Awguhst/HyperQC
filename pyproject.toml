@@ -1,0 +1,75 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "hyperqc"
+version = "0.1.0.dev0"
+description = "Adaptive heterogeneous CPU+GPU acceleration runtime for PySCF on consumer hardware"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "Apache-2.0" }
+authors = [{ name = "HyperQC developers" }]
+keywords = ["quantum chemistry", "pyscf", "gpu", "cuda", "heterogeneous computing", "mixed precision"]
+classifiers = [
+    "Development Status :: 2 - Pre-Alpha",
+    "Intended Audience :: Science/Research",
+    "License :: OSI Approved :: Apache Software License",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Scientific/Engineering :: Chemistry",
+    "Topic :: Scientific/Engineering :: Physics",
+    "Environment :: GPU :: NVIDIA CUDA :: 12",
+]
+dependencies = [
+    "numpy>=1.26",
+    "scipy>=1.11",
+    "h5py>=3.8",
+    "psutil>=5.9",
+    "threadpoolctl>=3.2",
+    "pyscf>=2.8",
+]
+
+[project.optional-dependencies]
+# GPU stack for CUDA 12.x.  The CUDA user-space libraries are pulled from
+# NVIDIA's pip wheels by the ``ctk`` extra of CuPy; only the driver must exist.
+cuda = [
+    "cupy-cuda12x[ctk]>=13.3",
+    "cutensor-cu12>=2.0",
+]
+# GPU4PySCF is Linux-only (no Windows wheels as of 2026-12): optional
+# delegation target and the reference GPU baseline in the benchmark suite.
+gpu4pyscf = [
+    "gpu4pyscf-cuda12x>=1.4; platform_system == 'Linux'",
+]
+plots = ["matplotlib>=3.8"]
+dev = [
+    "pytest>=8",
+    "pytest-timeout",
+    "opt_einsum>=3.3",
+    "matplotlib>=3.8",
+]
+
+[project.scripts]
+hyperqc = "hyperqc.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+hyperqc = ["compatibility.json", "kernels/cuda/*.cu"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+timeout = 900
+markers = [
+    "gpu: requires a working CUDA device with CuPy",
+    "gpu4pyscf: requires GPU4PySCF",
+    "slow: takes more than ~30 s on the reference laptop",
+]
+filterwarnings = [
+    "ignore::DeprecationWarning:pyscf.*",
+    "ignore::DeprecationWarning:pkg_resources.*",
+]

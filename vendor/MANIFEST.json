@@ -1,0 +1,117 @@
+{
+  "repositories": {
+    "cuda-samples": {
+      "commit": "0ec046d5e99d7214cc8e9fbac2cc1e66f3019878",
+      "commit_date": "2026-11-04T14:48:54-06:00",
+      "describe": "0ec046d",
+      "downloaded": "2026-12-11",
+      "license_files": [
+        "LICENSE"
+      ],
+      "purpose": "Reference usage of streams, events, pinned memory, unified memory, graphs.",
+      "url": "https://github.com/NVIDIA/cuda-samples"
+    },
+    "cupy": {
+      "commit": "92807125cfd09044ec3cfe83b4cab542f0bb89a9",
+      "commit_date": "2026-12-10T16:42:24-05:00",
+      "describe": "9280712",
+      "downloaded": "2026-12-11",
+      "license_files": [
+        "LICENSE"
+      ],
+      "purpose": "GPU array library: memory pools, pinned memory, streams, cuTENSOR glue.",
+      "url": "https://github.com/cupy/cupy"
+    },
+    "cutlass": {
+      "commit": "53cf432ba9159479f80a175964ba06265c1e41a7",
+      "commit_date": "2026-12-08T10:26:24+08:00",
+      "describe": "53cf432",
+      "downloaded": "2026-12-11",
+      "license_files": [
+        "EULA.txt",
+        "LICENSE.txt"
+      ],
+      "purpose": "Tensor-Core GEMM templates (reference for mixed-precision GEMM design).",
+      "url": "https://github.com/NVIDIA/cutlass"
+    },
+    "gpu4pyscf": {
+      "commit": "d8f6701925192ce86b44b1d5caf91c1044d7a0e7",
+      "commit_date": "2026-12-09T17:06:50-08:00",
+      "describe": "d8f6701",
+      "downloaded": "2026-12-11",
+      "license_files": [
+        "LICENSE"
+      ],
+      "purpose": "Reference GPU implementation; delegation target and benchmark baseline.",
+      "url": "https://github.com/pyscf/gpu4pyscf"
+    },
+    "libcint": {
+      "commit": "ab88a545c5799f45a2bcc720551eda2c43039f0f",
+      "commit_date": "2026-11-01T21:53:42-08:00",
+      "describe": "ab88a54",
+      "downloaded": "2026-12-11",
+      "license_files": [
+        "LICENSE"
+      ],
+      "purpose": "Gaussian integral engine used by PySCF (integral cost model input).",
+      "url": "https://github.com/sunqm/libcint"
+    },
+    "mpi4pyscf": {
+      "commit": "1dc52aac0080fa1d9015039aeac221a5ec0fdc7f",
+      "commit_date": "2024-11-01T13:00:30-07:00",
+      "describe": "1dc52aa",
+      "downloaded": "2026-12-11",
+      "license_files": [
+        "LICENSE"
+      ],
+      "purpose": "Distributed-memory task decomposition patterns for J/K and CC.",
+      "url": "https://github.com/pyscf/mpi4pyscf"
+    },
+    "opt_einsum": {
+      "commit": "7d5959b27df7bdecc5be66fe60408e541ded9af7",
+      "commit_date": "2026-11-28T14:00:10-08:00",
+      "describe": "7d5959b",
+      "downloaded": "2026-12-11",
+      "license_files": [
+        "LICENSE"
+      ],
+      "purpose": "Contraction-path optimisation algorithms (reference for our planner).",
+      "url": "https://github.com/dgasmith/opt_einsum"
+    },
+    "pyscf": {
+      "commit": "fa7a19080e779dd9f0a6d9e325211e094861738d",
+      "commit_date": "2026-12-10T22:21:16+08:00",
+      "describe": "fa7a190",
+      "downloaded": "2026-12-11",
+      "license_files": [
+        "LICENSE",
+        "NOTICE"
+      ],
+      "purpose": "Reference CPU implementation; public API that HyperQC adapters preserve.",
+      "url": "https://github.com/pyscf/pyscf"
+    },
+    "pyscf-forge": {
+      "commit": "808ec98dd591e3b10a0959a6d0702efe6bae4d76",
+      "commit_date": "2026-12-02T14:50:26-06:00",
+      "describe": "808ec98",
+      "downloaded": "2026-12-11",
+      "license_files": [
+        "LICENSE",
+        "NOTICE"
+      ],
+      "purpose": "Staging area for new PySCF methods; checked for existing accelerations.",
+      "url": "https://github.com/pyscf/pyscf-forge"
+    },
+    "tblis": {
+      "commit": "eb719e718976572e0ab53975f4e0c799faeb35f2",
+      "commit_date": "2025-11-21T09:54:34-06:00",
+      "describe": "eb719e7",
+      "downloaded": "2026-12-11",
+      "license_files": [
+        "LICENSE"
+      ],
+      "purpose": "BLIS-based native tensor contraction (CPU contraction without transposes).",
+      "url": "https://github.com/devinamatthews/tblis"
+    }
+  }
+}
