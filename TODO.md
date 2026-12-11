@@ -2,6 +2,14 @@
 
 Concrete, small-to-medium items. Larger directions are in `ROADMAP.md`.
 
+## In progress (2026-12-11)
+- [ ] Local branch `startup-cost` (on top of `3891414`, not merged): integral-stream blocks
+      capped at 64 MiB, calibration key computed without a CUDA context, compiler lookup only
+      in the full hardware report, an optional BLAS-thread limit for offloaded CCSD iterations
+      (`tuning['ccsd_blas_threads']`, off), and a `cc` suite with three warm runs for the
+      small systems. Its tests pass. It waits for old-against-new measurements on mains
+      power; after a merge the HyperQC engines of every suite must be measured again.
+
 ## Correctness and robustness
 - [ ] Run the test suite on native Windows (CPU and CuPy paths) and on a CPU-only Linux machine.
 - [ ] Test the SCF wrapper for UKS, ROHF and X2C objects, or mark them as fallback.

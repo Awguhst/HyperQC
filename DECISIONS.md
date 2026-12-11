@@ -200,8 +200,12 @@ about 29 -> 20 s; DF-RKS/B3LYP: water5/def2-SVP 11.5 -> 5.5 s, benzene/def2-TZVP
 `threadpoolctl` reproduces the effect of `OPENBLAS_NUM_THREADS=1` inside the process, so the
 SCF adapter applies it around `kernel()` and restores the pools afterwards. The 1000-function
 limit is a guess (above it threaded diagonalisation should pay); it was not reached on this
-machine (`research/RESEARCH_GAPS.md`). DF-MP2 and CCSD are not affected: their heavy BLAS calls
-go through PySCF's own single-threaded OpenBLAS inside OpenMP loops.
+machine (`research/RESEARCH_GAPS.md`). PySCF's DF-MP2 gains less from the same setting: 1 % to
+22 % in the `mp2` suite (water10/cc-pVDZ 1.53 -> 1.19 s, naphthalene/cc-pVTZ 2.75 -> 2.41 s,
+anthracene/cc-pVTZ 8.32 -> 7.55 s, benzene/cc-pVTZ unchanged), which is why the benchmark
+reports carry that configuration as a separate PySCF engine ("tuned"). CCSD has not been
+measured with one BLAS thread. An earlier version of this entry said that DF-MP2 and CCSD are
+not affected; that was an assumption, and the measurement contradicts it for DF-MP2.
 
 ## Coupled cluster
 
