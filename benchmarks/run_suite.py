@@ -81,6 +81,8 @@ def _scf(systems: list[tuple[str, str]], method: str, xc: Optional[str] = None,
 
 
 CC_ENGINES = ("pyscf@stock", "pyscf", "gpu4pyscf", "hyperqc-auto", "hyperqc-balanced")
+CC_ENGINES_SMALL = ("pyscf@stock", "pyscf", "pyscf@tuned", "gpu4pyscf", "hyperqc-auto",
+                    "hyperqc-balanced")
 
 
 def _cc(systems: list[tuple[str, str]], method: str, engines: tuple[str, ...] = CC_ENGINES,
@@ -122,12 +124,17 @@ SUITES: dict[str, tuple[str, list[Case]]] = {
                   ("water10", "def2-tzvpp"), ("vitamin_c", "def2-tzvpp")], "df-rhf")
             + _scf([("water", "def2-tzvpp"), ("water5", "def2-svp"), ("benzene", "def2-tzvpp"),
                     ("vitamin_c", "def2-tzvpp")], "df-rks", xc="b3lyp")),
+    # The two small systems get three warm runs and all three PySCF configurations.  One
+    # naphthalene run takes minutes: one warm run, and PySCF without the single-BLAS-thread
+    # configuration, which the small systems show to be the slower one for CCSD.
     "cc": ("frozen-core closed-shell CCSD to PySCF's default convergence on a converged RHF "
            "reference: integral transformation plus iterations (HyperQC: particle-particle "
            "ladder on the GPU, the other terms concurrently on the CPU)",
-           _cc([("water", "cc-pvtz"), ("benzene", "cc-pvdz")], "ccsd")
-           + _cc([("water", "cc-pvtz"), ("benzene", "cc-pvdz"), ("naphthalene", "cc-pvdz")],
-                 "df-ccsd")
+           _cc([("water", "cc-pvtz"), ("benzene", "cc-pvdz")], "ccsd",
+               CC_ENGINES_SMALL, repeats=3)
+           + _cc([("water", "cc-pvtz"), ("benzene", "cc-pvdz")], "df-ccsd",
+                 CC_ENGINES_SMALL, repeats=3)
+           + _cc([("naphthalene", "cc-pvdz")], "df-ccsd")
            + _cc([("naphthalene", "cc-pvdz")], "ccsd",
                  ("pyscf", "hyperqc-auto", "hyperqc-balanced"))
            + _cc([("naphthalene", "cc-pvdz")], "ccsd", ("gpu4pyscf",), repeats=0)),
