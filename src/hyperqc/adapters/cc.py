@@ -15,6 +15,7 @@ exact.
 """
 from __future__ import annotations
 
+import contextlib
 import warnings
 import weakref
 from typing import Any, Optional
@@ -27,9 +28,32 @@ from ..backends import get_cuda_backend
 from ..config import get_config
 from ..core.profiler import get_profiler
 from ..errors import HyperQCFallbackWarning, HyperQCMemoryError
+from ..hardware.topology import limit_blas_threads
 from ..kernels.ccsd import LadderEngine, small_ladder
 
-__all__ = ["CCSD", "RCCSD", "DFCCSD", "DFRCCSD"]
+__all__ = ["CCSD", "RCCSD", "DFCCSD", "DFRCCSD", "cpu_blas_threads"]
+
+#: NumPy/SciPy BLAS threads while PySCF evaluates the CPU terms of an iteration
+#: whose ladder runs on the GPU (``None``: leave the pools alone).  See
+#: :func:`cpu_blas_threads`.
+CPU_TERMS_BLAS_THREADS: Optional[int] = None
+
+
+def cpu_blas_threads() -> Optional[int]:
+    """BLAS threads for the CPU terms of an offloaded iteration, or ``None``.
+
+    With the ladder on the GPU, what PySCF still computes on the CPU runs
+    mostly in its own OpenMP kernels; the pthread BLAS pools that NumPy and
+    SciPy bring then compete with those threads and with the GPU worker
+    instead of helping.  This does *not* hold for stock PySCF, whose
+    density-fitted ladder is a NumPy product and needs the BLAS threads, so
+    the limit is applied only to iterations whose ladder was taken over.
+    ``tuning['ccsd_blas_threads']`` overrides (0: no limit).
+    """
+    forced = get_config().tuning.get("ccsd_blas_threads")
+    if forced is None:
+        return CPU_TERMS_BLAS_THREADS
+    return int(forced) if int(forced) > 0 else None
 
 
 def tau_tril(t1: np.ndarray, t2: np.ndarray) -> np.ndarray:
@@ -216,9 +240,12 @@ class _LadderMixin:
             return super().update_amps(t1, t2, eris)                    # type: ignore[misc]
         nocc = t1.shape[0]
         future = engine.submit(tau_tril(t1, t2))
+        n_blas = cpu_blas_threads()
+        self.hyperqc_info["blas_threads"] = n_blas                       # type: ignore[attr-defined]
         self._hyperqc_skip_ladder = True
         try:
-            t1new, t2new = super().update_amps(t1, t2, eris)            # type: ignore[misc]
+            with limit_blas_threads(n_blas) if n_blas else contextlib.nullcontext():
+                t1new, t2new = super().update_amps(t1, t2, eris)        # type: ignore[misc]
         finally:
             self._hyperqc_skip_ladder = False
         h = future.result()

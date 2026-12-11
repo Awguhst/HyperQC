@@ -334,6 +334,42 @@ def test_strict_ccsd_matches_pyscf(water, kind, overlap):
 
 
 @pytest.mark.gpu
+@pytest.mark.parametrize("threads", [1, 0])
+def test_blas_threads_of_the_cpu_terms(water, threads):
+    """``tuning['ccsd_blas_threads']`` limits the NumPy/SciPy BLAS pools while
+    PySCF computes the CPU terms of an offloaded iteration, and only then: the
+    pools are back at their previous size afterwards, and 0 leaves them alone."""
+    from threadpoolctl import threadpool_info
+
+    def pools():
+        return sorted((lib["filepath"], lib["num_threads"]) for lib in threadpool_info()
+                      if lib["user_api"] == "blas")
+
+    mf, ref = water["df"]
+    seen = []
+    my = hyperqc.accelerate(cc.CCSD(mf, frozen=1), device="cuda")
+    my.conv_tol, my.conv_tol_normt = 1e-10, 1e-8
+    plain_update = pyscf_dfccsd.RCCSD.update_amps
+
+    def spy(self, t1, t2, eris):
+        seen.append(max(n for _path, n in pools()))
+        return plain_update(self, t1, t2, eris)
+
+    before = pools()
+    with hyperqc.config_context(tuning={**ACCELERATE, "ccsd_blas_threads": threads}):
+        with pytest.MonkeyPatch.context() as mp:
+            mp.setattr(pyscf_dfccsd.RCCSD, "update_amps", spy)
+            my.kernel()
+    assert pools() == before
+    assert abs(my.e_corr - ref.e_corr) < 1e-10
+    assert my.hyperqc_info["blas_threads"] == (threads or None)
+    if threads:
+        assert seen and max(seen) == threads
+    else:
+        assert seen and max(seen) == max(n for _path, n in before)
+
+
+@pytest.mark.gpu
 @pytest.mark.parametrize("precision", ["strict", "balanced"])
 def test_out_of_core_integrals_written_by_pyscf(water, precision):
     """Without AO integrals in memory PySCF writes the MO integrals to HDF5;
