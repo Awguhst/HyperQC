@@ -14,7 +14,10 @@ Reference engines for the ratios (when present in the same suite):
 * ``pyscf``           PySCF with AVX2 BLAS kernels (``OPENBLAS_CORETYPE=Haswell``)
 * ``pyscf@tuned``     AVX2 kernels and one NumPy/SciPy BLAS thread
 * "best PySCF"        the fastest of the PySCF records present for the same case
-* ``gpu4pyscf``       GPU4PySCF, float64
+* ``gpu4pyscf@stock`` GPU4PySCF exactly as installed (float64; contracts with ``cupy.einsum``
+  where the pip wheels leave cuTENSOR unloadable)
+* ``gpu4pyscf``       GPU4PySCF, float64, with cuTENSOR made loadable
+* "best GPU4PySCF"    the faster of those two for the same case
 * ``gpu4pyscf-fp32``  GPU4PySCF, float32 (compared against HyperQC's verified float32 mode only)
 
 Energies are compared with the ``pyscf`` record of the same case (``pyscf@stock``
@@ -34,13 +37,15 @@ from typing import Any, Optional
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
-ENGINE_ORDER = ["pyscf@stock", "pyscf", "pyscf@tuned", "gpu4pyscf", "gpu4pyscf-fp32", "hyperqc-cpu",
-                "hyperqc-cuda", "hyperqc-hybrid", "hyperqc-auto", "hyperqc-balanced",
-                "hyperqc-fast"]
+ENGINE_ORDER = ["pyscf@stock", "pyscf", "pyscf@tuned", "gpu4pyscf@stock", "gpu4pyscf",
+                "gpu4pyscf-fp32", "hyperqc-cpu", "hyperqc-cuda", "hyperqc-hybrid", "hyperqc-auto",
+                "hyperqc-balanced", "hyperqc-fast"]
+GPU4PYSCF_FP64 = ("gpu4pyscf", "gpu4pyscf@stock")
 ENGINE_NAMES = {
     "pyscf@stock": "PySCF (as installed)", "pyscf": "PySCF (AVX2 BLAS kernels)",
     "pyscf@tuned": "PySCF (tuned: AVX2 kernels, 1 BLAS thread)",
-    "gpu4pyscf": "GPU4PySCF", "gpu4pyscf-fp32": "GPU4PySCF FP32",
+    "gpu4pyscf@stock": "GPU4PySCF (as installed)", "gpu4pyscf": "GPU4PySCF (cuTENSOR loaded)",
+    "gpu4pyscf-fp32": "GPU4PySCF FP32 (cuTENSOR loaded)",
     "hyperqc-cpu": "HyperQC cpu", "hyperqc-cuda": "HyperQC cuda",
     "hyperqc-hybrid": "HyperQC hybrid", "hyperqc-auto": "HyperQC auto",
     "hyperqc-balanced": "HyperQC balanced (FP32, verified)",
@@ -152,6 +157,7 @@ def load(directory: str) -> list[dict[str, Any]]:
             "openblas_coretype": rec.get("env", {}).get("OPENBLAS_CORETYPE"),
             "openblas_num_threads": rec.get("env", {}).get("OPENBLAS_NUM_THREADS"),
             "what_ran": _hyperqc_summary(runs[-1]),
+            "gpu4pyscf_contraction": rec.get("gpu4pyscf_contraction"),
             "error": rec.get("error"), "started": rec.get("started"),
             "versions": rec.get("versions", {}), "notes": mol.get("notes", []),
         }
@@ -188,10 +194,14 @@ def derive(rows: list[dict[str, Any]]) -> None:
         t = r["warm_median_s"]
         for name, col in (("pyscf", "speedup_vs_pyscf"), ("pyscf@stock", "speedup_vs_pyscf_stock"),
                           ("pyscf@tuned", "speedup_vs_pyscf_tuned"),
-                          ("gpu4pyscf", "speedup_vs_gpu4pyscf"),
+                          ("gpu4pyscf@stock", "speedup_vs_gpu4pyscf_stock"),
                           ("gpu4pyscf-fp32", "speedup_vs_gpu4pyscf_fp32")):
             base = ref.get(name, {}).get("warm_median_s")
             r[col] = (base / t) if (base and t) else None
+        # GPU4PySCF in float64: the faster of its configurations, like "best PySCF"
+        gbest = [ref[n]["warm_median_s"] for n in GPU4PYSCF_FP64
+                 if ref.get(n, {}).get("warm_median_s")]
+        r["speedup_vs_gpu4pyscf"] = (min(gbest) / t) if (gbest and t) else None
         cpu = ref.get("pyscf") or ref.get("pyscf@tuned") or ref.get("pyscf@stock") or {}
         best = [ref[n]["warm_median_s"] for n in ("pyscf", "pyscf@tuned", "pyscf@stock")
                 if ref.get(n, {}).get("warm_median_s")]
@@ -288,6 +298,36 @@ def _machine_lines(ok: list[dict[str, Any]]) -> list[str]:
     return out
 
 
+def _contraction_lines(ok: list[dict[str, Any]]) -> list[str]:
+    """Protocol lines about the tensor contraction backend GPU4PySCF ran with."""
+    g4 = [r for r in ok if r["engine"].startswith("gpu4pyscf")]
+    if not g4:
+        return []
+    known = [r for r in g4 if r.get("gpu4pyscf_contraction")]
+    if not known:
+        return ["- GPU4PySCF's contraction backend (cuTENSOR or `cupy.einsum`) was not recorded for "
+                "these cases."]
+    out = []
+    einsum = [r for r in known if r["gpu4pyscf_contraction"] != "cutensor"]
+    text = (f"- GPU4PySCF contraction backend, recorded per case: cuTENSOR in "
+            f"{len(known) - len(einsum)} of {len(known)} GPU4PySCF cases")
+    if einsum:
+        text += (f", `cupy.einsum` in {len(einsum)}. The *as installed* rows show what the pip "
+                 "wheels give on this machine: the loader does not find the cuTENSOR libraries, "
+                 "`import cupyx.cutensor` fails and GPU4PySCF falls back with a one-line "
+                 "warning. The other GPU4PySCF rows pre-load the libraries first (the same "
+                 "pre-load HyperQC does in its own processes), and ratios \"vs best GPU4PySCF\" "
+                 "use the faster of the two")
+    out.append(text + ".")
+    wrong = [r for r in einsum if not r["engine"].endswith("@stock")]
+    for r in wrong:
+        out.append(f"- **Baseline handicapped:** {r['system']}/{r['basis']} {r['method']} "
+                   f"{r['engine']} ran with `cupy.einsum` although cuTENSOR was meant to be loaded.")
+    if len(known) < len(g4):
+        out.append(f"- {len(g4) - len(known)} older GPU4PySCF records carry no backend information.")
+    return out
+
+
 def geomean(values: list[float]) -> Optional[float]:
     vals = [v for v in values if v and v > 0]
     return math.exp(statistics.fmean(math.log(v) for v in vals)) if vals else None
@@ -335,6 +375,7 @@ def markdown(rows: list[dict[str, Any]], name: str, suite: dict[str, Any],
                    "information about scatter.")
     for note in sorted({n for r in rows for n in r["notes"]}):
         out.append(f"- Note: {note}.")
+    out.extend(_contraction_lines(ok))
     out.extend(_machine_lines(ok))
     loads = [r["loadavg_start"] for r in ok if r["loadavg_start"] is not None]
     if loads:
@@ -359,21 +400,24 @@ def markdown(rows: list[dict[str, Any]], name: str, suite: dict[str, Any],
             cols = [("hyperqc-auto", "speedup_vs_pyscf_stock", "auto vs PySCF as installed"),
                     ("hyperqc-auto", "speedup_vs_best_pyscf", "auto vs best PySCF"),
                     ("hyperqc-balanced", "speedup_vs_best_pyscf", "balanced vs best PySCF"),
-                    ("hyperqc-auto", "speedup_vs_gpu4pyscf", "auto vs GPU4PySCF"),
-                    ("gpu4pyscf", "speedup_vs_best_pyscf", "GPU4PySCF vs best PySCF")]
+                    ("hyperqc-auto", "speedup_vs_gpu4pyscf_stock", "auto vs GPU4PySCF as installed"),
+                    ("hyperqc-auto", "speedup_vs_gpu4pyscf", "auto vs best GPU4PySCF"),
+                    (GPU4PYSCF_FP64, "speedup_vs_best_pyscf", "best GPU4PySCF vs best PySCF")]
         elif method == "df-mp2":
             cols = [("hyperqc-auto", "speedup_vs_pyscf_stock", "auto vs PySCF as installed"),
                     ("hyperqc-auto", "speedup_vs_best_pyscf", "auto vs best PySCF"),
-                    ("hyperqc-auto", "speedup_vs_gpu4pyscf", "auto vs GPU4PySCF"),
-                    ("hyperqc-balanced", "speedup_vs_gpu4pyscf", "balanced vs GPU4PySCF"),
+                    ("hyperqc-auto", "speedup_vs_gpu4pyscf_stock", "auto vs GPU4PySCF as installed"),
+                    ("hyperqc-auto", "speedup_vs_gpu4pyscf", "auto vs best GPU4PySCF"),
+                    ("hyperqc-balanced", "speedup_vs_gpu4pyscf", "balanced vs best GPU4PySCF"),
                     ("hyperqc-balanced", "speedup_vs_gpu4pyscf_fp32", "balanced vs GPU4PySCF FP32"),
-                    ("gpu4pyscf", "speedup_vs_best_pyscf", "GPU4PySCF vs best PySCF")]
+                    (GPU4PYSCF_FP64, "speedup_vs_best_pyscf", "best GPU4PySCF vs best PySCF")]
         else:
             cols = [("hyperqc-auto", "speedup_vs_pyscf_stock", "auto vs PySCF as installed"),
                     ("hyperqc-auto", "speedup_vs_best_pyscf", "auto vs best PySCF"),
-                    ("hyperqc-auto", "speedup_vs_gpu4pyscf", "auto vs GPU4PySCF"),
+                    ("hyperqc-auto", "speedup_vs_gpu4pyscf_stock", "auto vs GPU4PySCF as installed"),
+                    ("hyperqc-auto", "speedup_vs_gpu4pyscf", "auto vs best GPU4PySCF"),
                     ("hyperqc-cpu", "speedup_vs_pyscf_stock", "cpu vs PySCF as installed"),
-                    ("gpu4pyscf", "speedup_vs_best_pyscf", "GPU4PySCF vs best PySCF")]
+                    (GPU4PYSCF_FP64, "speedup_vs_best_pyscf", "best GPU4PySCF vs best PySCF")]
         out.append("| system | basis | N_ao | " + " | ".join(c[2] for c in cols) + " |")
         out.append("|---|---|---:|" + "---:|" * len(cols))
         acc: dict[str, list[float]] = {c[2]: [] for c in cols}
@@ -381,7 +425,10 @@ def markdown(rows: list[dict[str, Any]], name: str, suite: dict[str, Any],
             any_row = next(r for r in rows if case_key(r) == k)
             cells = []
             for eng, col, label in cols:
-                v = (by.get((k, eng, "")) or {}).get(col)
+                # a tuple of engines: the best value among those present
+                engs = (eng,) if isinstance(eng, str) else eng
+                found = [x for x in ((by.get((k, e, "")) or {}).get(col) for e in engs) if x]
+                v = max(found) if found else None
                 cells.append(_f(v, "{:.2f}x"))
                 if v:
                     acc[label].append(v)
@@ -405,7 +452,8 @@ def markdown(rows: list[dict[str, Any]], name: str, suite: dict[str, Any],
                          f"N_aux = {first['naux']}")
             out.append(f"### {k[2]} / {k[3]}" + (f" / {k[1]}" if k[1] else "") + f" ({dims})\n")
             out.append("| engine | cold s | warm median s | min | max | vs best PySCF | "
-                       "vs GPU4PySCF | ΔE vs PySCF (Eh) | peak RSS GiB | peak VRAM GiB | what ran |")
+                       "vs best GPU4PySCF | ΔE vs PySCF (Eh) | peak RSS GiB | peak VRAM GiB | "
+                       "what ran |")
             out.append("|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|")
             for r in sorted(crow, key=lambda r: (_engine_rank(r["engine"]), r["limits"])):
                 label = ENGINE_NAMES.get(r["engine"], r["engine"])
@@ -427,6 +475,8 @@ def markdown(rows: list[dict[str, Any]], name: str, suite: dict[str, Any],
                     label += f", {r['cycles']} iterations"
                 if r.get("converged") is False:
                     label += ", **not converged**"
+                if r["engine"].startswith("gpu4pyscf") and r.get("gpu4pyscf_contraction"):
+                    r["what_ran"] = f"contractions: {r['gpu4pyscf_contraction']}"
                 out.append(
                     f"| {label} | {_f(r['cold_s'], '{:.2f}')} | {_f(r['warm_median_s'])} | "
                     f"{_f(r['warm_min_s'])} | {_f(r['warm_max_s'])} | "
@@ -575,13 +625,15 @@ def figure_speedup(rows: list[dict[str, Any]], method: str, path: str) -> bool:
     cases = sorted({k for k, _e in sel}, key=lambda k: min(problem_size(r) for (kk, _e), r
                                                            in sel.items() if kk == k))
     if method == "df-mp2":
-        series = [("hyperqc-auto", "speedup_vs_gpu4pyscf", "HyperQC auto vs GPU4PySCF (both float64)"),
+        series = [("hyperqc-auto", "speedup_vs_gpu4pyscf",
+                   "HyperQC auto vs GPU4PySCF (both float64; its faster configuration)"),
                   ("hyperqc-balanced", "speedup_vs_gpu4pyscf_fp32",
                    "HyperQC balanced vs GPU4PySCF FP32 (both float32)"),
                   ("hyperqc-auto", "speedup_vs_best_pyscf",
                    "HyperQC auto vs PySCF (best of its CPU configurations)")]
     else:
-        series = [("hyperqc-auto", "speedup_vs_gpu4pyscf", "HyperQC auto vs GPU4PySCF"),
+        series = [("hyperqc-auto", "speedup_vs_gpu4pyscf",
+                   "HyperQC auto vs GPU4PySCF (its faster configuration)"),
                   ("hyperqc-auto", "speedup_vs_best_pyscf",
                    "HyperQC auto vs PySCF (best of its CPU configurations)"),
                   ("hyperqc-auto", "speedup_vs_pyscf_stock", "HyperQC auto vs PySCF as installed")]
@@ -640,13 +692,14 @@ def figure_speedup(rows: list[dict[str, Any]], method: str, path: str) -> bool:
 CSV_COLUMNS = ["method", "xc", "system", "basis", "engine", "limits", "nao", "nocc", "nvir", "naux",
                "cold_s", "warm_median_s", "warm_min_s", "warm_max_s", "warm_stdev_s", "warm_n",
                "speedup_vs_pyscf", "speedup_vs_pyscf_stock", "speedup_vs_pyscf_tuned",
-               "speedup_vs_best_pyscf", "speedup_vs_gpu4pyscf",
+               "speedup_vs_best_pyscf", "speedup_vs_gpu4pyscf_stock", "speedup_vs_gpu4pyscf",
                "speedup_vs_gpu4pyscf_fp32", "energy", "e_corr", "delta_e", "converged", "cycles",
                "rss_peak_gib", "vram_peak_gib", "vram_baseline_gib", "gpu_energy_j",
                "loadavg_start", "ac_online", "battery_percent", "on_battery_fraction",
                "suspended_s", "cpu_probe_start", "cpu_probe_end", "gpu_probe_sgemm",
                "gpu_probe_dgemm", "machine_valid",
-               "openblas_coretype", "what_ran", "error", "started", "file"]
+               "openblas_coretype", "gpu4pyscf_contraction", "what_ran", "error", "started",
+               "file"]
 
 
 def main(argv: Optional[list[str]] = None) -> int:

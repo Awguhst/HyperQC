@@ -1,13 +1,14 @@
 """CUDA user-space library bootstrap.
 
 When the CUDA libraries come from NVIDIA's pip wheels (the layout
-``pip install hyperqc[cuda]`` produces) two packaging gaps show up:
+``pip install hyperqc[cuda]`` produces) a packaging gap shows up:
 
 * ``cutensor-cu12`` ships ``libcutensor.so.2`` *and* ``libcutensorMg.so.2``;
-  CuPy 14's loader pre-loads only the former while its cuTENSOR extension
+  CuPy 14's loader pre-loads at most the former while its cuTENSOR extension
   module links against both, so ``import cupyx.cutensor`` fails with
-  ``libcutensorMg.so.2: cannot open shared object file`` and both CuPy and
-  GPU4PySCF silently fall back to slower contraction paths.
+  ``libcutensor[Mg].so.2: cannot open shared object file``.  CuPy then
+  contracts without cuTENSOR and GPU4PySCF switches to ``cupy.einsum`` (it
+  prints a one-line warning), which is slower.
 
 The fix is a plain ``dlopen`` of the already-installed files with
 ``RTLD_GLOBAL`` before CuPy's cuTENSOR module is imported.  Nothing outside

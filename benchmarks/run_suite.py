@@ -15,6 +15,8 @@ Engine names may carry an environment variant, ``engine@variant``:
 
 ``@stock``   the BLAS kernel selection is left to the library (no
              ``OPENBLAS_CORETYPE``): what a plain ``pip install pyscf`` gives.
+             For GPU4PySCF also: no cuTENSOR pre-load, so it contracts with
+             ``cupy.einsum`` where the pip wheels leave cuTENSOR unloadable.
 ``@tuned``   the best CPU configuration found for PySCF on the reference
              machine: AVX2 BLAS kernels and ``OPENBLAS_NUM_THREADS=1`` (PySCF's
              OpenMP kernels keep all their threads).  This is the "PySCF with
@@ -22,6 +24,7 @@ Engine names may carry an environment variant, ``engine@variant``:
 (no suffix)  the environment the suite itself was started in; under
              ``scripts/wsl_run.sh`` that means ``OPENBLAS_CORETYPE=Haswell`` on
              AVX2 CPUs that PySCF's bundled OpenBLAS does not recognise.
+             GPU4PySCF gets cuTENSOR pre-loaded (see ``run_case.py``).
 
 The suites are sized for a 6 GB GPU and ~8 GB of host RAM.
 """
@@ -42,10 +45,11 @@ sys.path.insert(0, HERE)
 
 import machine_state  # noqa: E402  (same directory)
 
-MP2_ENGINES = ("pyscf@stock", "pyscf", "pyscf@tuned", "gpu4pyscf", "gpu4pyscf-fp32",
-               "hyperqc-cpu", "hyperqc-cuda", "hyperqc-hybrid", "hyperqc-auto",
+MP2_ENGINES = ("pyscf@stock", "pyscf", "pyscf@tuned", "gpu4pyscf@stock", "gpu4pyscf",
+               "gpu4pyscf-fp32", "hyperqc-cpu", "hyperqc-cuda", "hyperqc-hybrid", "hyperqc-auto",
                "hyperqc-balanced")
-SCF_ENGINES = ("pyscf@stock", "pyscf", "pyscf@tuned", "gpu4pyscf", "hyperqc-cpu", "hyperqc-auto")
+SCF_ENGINES = ("pyscf@stock", "pyscf", "pyscf@tuned", "gpu4pyscf@stock", "gpu4pyscf",
+               "hyperqc-cpu", "hyperqc-auto")
 
 
 @dataclasses.dataclass(frozen=True)
@@ -81,8 +85,8 @@ def _scf(systems: list[tuple[str, str]], method: str, xc: Optional[str] = None,
 
 
 CC_ENGINES = ("pyscf@stock", "pyscf", "gpu4pyscf", "hyperqc-auto", "hyperqc-balanced")
-CC_ENGINES_SMALL = ("pyscf@stock", "pyscf", "pyscf@tuned", "gpu4pyscf", "hyperqc-auto",
-                    "hyperqc-balanced")
+CC_ENGINES_SMALL = ("pyscf@stock", "pyscf", "pyscf@tuned", "gpu4pyscf@stock", "gpu4pyscf",
+                    "hyperqc-auto", "hyperqc-balanced")
 
 
 def _cc(systems: list[tuple[str, str]], method: str, engines: tuple[str, ...] = CC_ENGINES,

@@ -7,8 +7,8 @@ import; BLAS kernels are selected from the environment at library load).
 Engines
 -------
 pyscf              stock PySCF on the CPU (BLAS kernel: whatever the environment selects)
-gpu4pyscf          GPU4PySCF, defaults (float64)
-gpu4pyscf-fp32     GPU4PySCF DF-MP2 with fp_type='FP32'
+gpu4pyscf          GPU4PySCF, defaults (float64), with cuTENSOR made loadable (see below)
+gpu4pyscf-fp32     GPU4PySCF DF-MP2 with fp_type='FP32', likewise
 hyperqc-cpu        HyperQC, device="cpu",    precision="strict"
 hyperqc-cuda       HyperQC, device="cuda",   precision="strict"
 hyperqc-hybrid     HyperQC, device="hybrid", precision="strict"
@@ -24,6 +24,15 @@ df-rks     density-fitted RKS (--xc, default b3lyp)
 df-mp2     density-fitted MP2 on a converged reference; ONLY the MP2 step is
            timed (integral build + energy), the same RI basis in every engine,
            no amplitudes kept (with_t2=False)
+
+cuTENSOR: with the pip wheels (CuPy 14, cutensor-cu12) ``import cupyx.cutensor``
+fails in a plain process because the loader does not find the cuTENSOR
+libraries, and GPU4PySCF then contracts with ``cupy.einsum`` (it prints a
+one-line warning).  HyperQC pre-loads the libraries in its own processes, so a
+GPU4PySCF process gets the same pre-load here: the baseline is GPU4PySCF in
+its best working configuration.  ``--variant stock`` leaves the
+installation as it is.  Which contraction backend GPU4PySCF ended up with is
+stored with every record (``gpu4pyscf_contraction``).
 
 Protocol: run 0 is the cold run (library loading, CUDA context, kernel
 compilation); it is reported separately.  The following ``--repeats`` runs
@@ -85,6 +94,32 @@ def _versions() -> dict[str, Any]:
         except metadata.PackageNotFoundError:
             out[dist] = None
     return out
+
+
+def _prepare_gpu4pyscf(variant: Optional[str]) -> dict[str, Any]:
+    """Make cuTENSOR loadable before GPU4PySCF is imported (not for the ``stock`` variant).
+
+    The same ``dlopen`` HyperQC performs in its own processes; without it
+    GPU4PySCF falls back to ``cupy.einsum`` on this pip-installed CUDA stack.
+    """
+    if variant == "stock":
+        return {"cutensor_preload": None}
+    from hyperqc._cuda_env import ensure_cuda_libraries
+
+    return {"cutensor_preload": ensure_cuda_libraries()}
+
+
+def _gpu4pyscf_contraction() -> Optional[str]:
+    """Contraction backend GPU4PySCF chose in this process, ``None`` if it was not imported."""
+    mod = sys.modules.get("gpu4pyscf.lib.cutensor")
+    if mod is None:
+        return None
+    # GPU4PySCF sets ``contract_engine`` only when it does NOT use cuTENSOR
+    # (cuTENSOR not importable, or the CONTRACT_ENGINE environment variable)
+    engine = getattr(mod, "contract_engine", None)
+    if engine is None:
+        return "cutensor" if getattr(mod, "cutensor", None) is not None else "unknown"
+    return "cupy.einsum" if engine == "cupy" else str(engine)
 
 
 def _git_commit() -> Optional[str]:
@@ -406,6 +441,8 @@ def main(argv: Optional[list[str]] = None) -> int:
         watch = machine_state.StateWatch().start()
         from hyperqc.diagnostics.monitoring import ResourceMonitor
 
+        if args.engine.startswith("gpu4pyscf"):
+            record["gpu4pyscf_setup"] = _prepare_gpu4pyscf(args.variant)
         t_setup = time.perf_counter()
         run_once, meta = build_case(args)
         record["mol"] = meta
@@ -459,6 +496,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         m["valid"] = not (machine_state.on_battery(m["power_start"])
                           or machine_state.on_battery(m["power_end"])
                           or m["on_battery_fraction"] > 0 or m["suspended_s"] > 1.0)
+    record["gpu4pyscf_contraction"] = _gpu4pyscf_contraction()
     record["finished"] = time.strftime("%Y-%m-%dT%H:%M:%S%z")
     text = json.dumps(record, indent=1, default=str)
     if args.out:

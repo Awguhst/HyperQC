@@ -27,15 +27,30 @@ conclusions transfer.
   variables, the load average when the case started, peak resident memory and peak VRAM.
 - **The state of the machine is recorded and enforced.** Every record contains the power
   source at the start and end of the case, the fraction of the case spent on battery, the time
-  the machine was suspended, and a CPU speed probe before and after. `run_suite.py` waits for
-  mains power before a case and repeats a case that lost it or slept (the discarded record is
-  kept next to the new one); `--allow-battery` switches this off and the report then marks
-  such cases as not comparable. This exists because it happened: an unplugged charger made
-  sustained CCSD runs 30-50 % slower for an hour and a half before anyone noticed.
+  the machine was suspended, a CPU speed probe before and after, and a GPU speed probe
+  (float32 and float64 GEMM, in a process of its own) taken just before the case
+  (`--no-gpu-probe` skips it). `run_suite.py` waits for mains power before a case and repeats
+  a case that lost it or slept (the discarded record is kept next to the new one);
+  `--allow-battery` switches this off and the report then marks such cases as not comparable.
+  This exists because it happened: an unplugged charger made sustained CCSD runs 30-50 %
+  slower for an hour and a half before anyone noticed.
+- **The contraction backend of GPU4PySCF is recorded.** Every record states whether
+  GPU4PySCF, if it was imported, contracted with cuTENSOR or with `cupy.einsum`.
 
-Two fairness corrections are built in and noted in the reports: GPU4PySCF is not charged for
-re-evaluating the Hartree-Fock energy inside its MP2/CC `kernel()`, and PySCF is run in three
-CPU configurations so that HyperQC is compared with the best of them.
+Three fairness corrections are built in and noted in the reports:
+
+1. GPU4PySCF is not charged for re-evaluating the Hartree-Fock energy inside its MP2/CC
+   `kernel()`.
+2. PySCF is run in three CPU configurations so that HyperQC is compared with the best of them.
+3. GPU4PySCF is run with cuTENSOR loaded. With the pip wheels used here (CuPy 14,
+   `cutensor-cu12`) a plain process cannot import `cupyx.cutensor`, because the loader does
+   not find the cuTENSOR libraries, and GPU4PySCF then contracts with `cupy.einsum` after a
+   one-line warning. HyperQC pre-loads those libraries in its own processes, so its runs that
+   delegate to GPU4PySCF had cuTENSOR while GPU4PySCF called directly did not: the first SCF
+   measurements showed HyperQC "1.2 to 1.36 times faster than GPU4PySCF" for nothing but
+   that reason. The benchmark worker now performs the same pre-load for the GPU4PySCF
+   engines, the installation as it is remains available as `gpu4pyscf@stock`, and ratios
+   against GPU4PySCF use the faster of the two.
 
 ## Engines
 
@@ -44,7 +59,8 @@ CPU configurations so that HyperQC is compared with the best of them.
 | `pyscf@stock` | PySCF exactly as installed from PyPI |
 | `pyscf` | PySCF with AVX2 BLAS kernels (`OPENBLAS_CORETYPE=Haswell`) |
 | `pyscf@tuned` | as `pyscf`, with one BLAS thread (`OPENBLAS_NUM_THREADS=1`) |
-| `gpu4pyscf`, `gpu4pyscf-fp32` | GPU4PySCF in float64 / its float32 DF-MP2 mode |
+| `gpu4pyscf@stock` | GPU4PySCF exactly as installed from PyPI (float64; no cuTENSOR here) |
+| `gpu4pyscf`, `gpu4pyscf-fp32` | GPU4PySCF with cuTENSOR loaded, in float64 / its float32 DF-MP2 mode |
 | `hyperqc-cpu`, `-cuda`, `-hybrid` | HyperQC with the device forced, float64 |
 | `hyperqc-auto` | HyperQC choosing the device, float64 (`strict`) |
 | `hyperqc-balanced` | HyperQC choosing the device, `balanced` precision |
@@ -78,8 +94,8 @@ under `benchmarks/geometries/` with its source and licence), then reference it i
 
 ## Reading the results
 
-- Compare against "best PySCF", not "PySCF as installed", unless you are describing what a user
-  gains without touching their environment.
+- Compare against "best PySCF" and "best GPU4PySCF", not the "as installed" rows, unless you
+  are describing what a user gains without touching their environment.
 - Sub-second cases scatter by tens of percent on a laptop; look at min and max.
 - A speed-up measured on a 6 GB laptop GPU with slow float64 says little about a workstation
   card, and vice versa.

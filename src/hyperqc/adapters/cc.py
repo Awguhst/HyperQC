@@ -27,7 +27,7 @@ from pyscf.cc import dfccsd as _dfccsd
 from ..backends import get_cuda_backend
 from ..config import get_config
 from ..core.profiler import get_profiler
-from ..errors import HyperQCFallbackWarning, HyperQCMemoryError
+from ..errors import HyperQCFallbackWarning, HyperQCMemoryError, HyperQCPerformanceWarning
 from ..hardware.topology import limit_blas_threads
 from ..kernels.ccsd import LadderEngine, small_ladder
 
@@ -217,6 +217,40 @@ class _LadderMixin:
         info.update(route="hyperqc", device="cuda",
                     overlap=bool(cfg.tuning.get("ccsd_overlap", True)))
 
+    # -- memory left for PySCF's terms ----------------------------------------
+    def _hyperqc_note_memory(self) -> None:
+        """Record what is left of ``max_memory`` for the terms PySCF evaluates.
+
+        PySCF sizes the work blocks of those terms from ``max_memory`` minus
+        the resident set of the process, and here the resident set includes
+        the CUDA runtime.  Nothing is changed on the user's behalf; an
+        exhausted budget is reported once per calculation, because PySCF then
+        works with its minimum block size and an iteration takes about twice
+        as long.
+        """
+        from pyscf import lib
+
+        resident = float(lib.current_memory()[0])
+        limit = float(self.max_memory)                                   # type: ignore[attr-defined]
+        info = self.hyperqc_info                                         # type: ignore[attr-defined]
+        mem = info.get("memory")
+        if mem is None:
+            mem = info["memory"] = {"max_memory_mb": limit, "min_headroom_mb": limit - resident,
+                                    "resident_peak_mb": resident, "exhausted": False}
+        mem["min_headroom_mb"] = min(mem["min_headroom_mb"], limit - resident)
+        mem["resident_peak_mb"] = max(mem["resident_peak_mb"], resident)
+        if resident >= limit and not mem["exhausted"]:
+            mem["exhausted"] = True
+            get_profiler().record_decision("ccsd-cpu-terms", "minimum blocks",
+                                           resident_mb=round(resident), max_memory_mb=round(limit))
+            if get_config().warn_on_fallback:
+                warnings.warn(
+                    f"HyperQC: the resident memory of the process ({resident:.0f} MB, of which "
+                    f"the GPU runtime is about 500 MB) has reached max_memory ({limit:.0f} MB). "
+                    "PySCF sizes the blocks of the CCSD terms it evaluates on the CPU from the "
+                    "difference and now uses its minimum block size; raise max_memory if the "
+                    "machine has the memory.", HyperQCPerformanceWarning, stacklevel=3)
+
     # -- one iteration -------------------------------------------------------
     def _add_vvvv(self, t1: Any, t2: Any, eris: Any, out: Any = None, with_ovvv: Any = None,
                   t2sym: Any = None) -> Any:
@@ -240,6 +274,7 @@ class _LadderMixin:
             return super().update_amps(t1, t2, eris)                    # type: ignore[misc]
         nocc = t1.shape[0]
         future = engine.submit(tau_tril(t1, t2))
+        self._hyperqc_note_memory()
         n_blas = cpu_blas_threads()
         self.hyperqc_info["blas_threads"] = n_blas                       # type: ignore[attr-defined]
         self._hyperqc_skip_ladder = True

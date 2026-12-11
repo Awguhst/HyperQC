@@ -16,7 +16,7 @@ from pyscf.cc import dfccsd as pyscf_dfccsd
 
 import hyperqc
 from hyperqc.adapters import cc as hq_cc
-from hyperqc.errors import HyperQCFallbackWarning, HyperQCMemoryError
+from hyperqc.errors import HyperQCFallbackWarning, HyperQCMemoryError, HyperQCPerformanceWarning
 from hyperqc.kernels.ccsd import LadderEngine, ladder_flops, pair_tables, small_ladder
 
 NVIR, NOCC, NAUX = 11, 4, 30
@@ -367,6 +367,34 @@ def test_blas_threads_of_the_cpu_terms(water, threads):
         assert seen and max(seen) == threads
     else:
         assert seen and max(seen) == max(n for _path, n in before)
+
+
+@pytest.mark.gpu
+def test_exhausted_max_memory_is_reported_once(water):
+    """PySCF sizes its blocks from max_memory minus the resident set: when nothing is left,
+    the user is told (once per calculation) and the result is unchanged."""
+    mf, ref = water["conv"]
+    with hyperqc.config_context(tuning=ACCELERATE):
+        my = hyperqc.accelerate(cc.CCSD(mf, frozen=1), device="cuda")
+        my.conv_tol, my.conv_tol_normt = 1e-10, 1e-8
+        eris = my.ao2mo()
+        my.max_memory = 50                      # MB: far below the resident set of any process
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            my.kernel(eris=eris)
+        told = [w for w in caught if issubclass(w.category, HyperQCPerformanceWarning)]
+        assert len(told) == 1 and "max_memory" in str(told[0].message)
+        mem = my.hyperqc_info["memory"]
+        assert mem["exhausted"] and mem["min_headroom_mb"] < 0 and mem["max_memory_mb"] == 50
+        assert abs(my.e_corr - ref.e_corr) < 1e-10
+
+        my = hyperqc.accelerate(cc.CCSD(mf, frozen=1), device="cuda")
+        my.max_memory = 64000
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", HyperQCPerformanceWarning)
+            my.kernel()
+        mem = my.hyperqc_info["memory"]
+        assert not mem["exhausted"] and mem["min_headroom_mb"] > 0
 
 
 @pytest.mark.gpu
