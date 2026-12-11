@@ -190,6 +190,29 @@ def _environment(case: Case) -> dict[str, str]:
     return env
 
 
+def _gpu_probe() -> Optional[dict[str, float]]:
+    """GPU speed just before a case, measured in a process of its own (see machine_state)."""
+    try:
+        proc = subprocess.run([sys.executable, os.path.join(HERE, "machine_state.py"),
+                               "--gpu-probe"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                              text=True, timeout=120)
+        res = json.loads(proc.stdout.strip().splitlines()[-1]) if proc.stdout.strip() else None
+        return res if isinstance(res, dict) else None
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        return None
+
+
+def _add_to_machine_record(path: str, **fields: Any) -> None:
+    try:
+        with open(path, encoding="utf-8") as fh:
+            rec = json.load(fh)
+        rec.setdefault("machine", {}).update(fields)
+        with open(path, "w", encoding="utf-8") as fh:
+            json.dump(rec, fh, indent=1)
+    except (OSError, ValueError):
+        pass
+
+
 def _already_done(path: str) -> bool:
     try:
         with open(path, encoding="utf-8") as fh:
@@ -215,6 +238,8 @@ def main(argv: Optional[list[str]] = None) -> int:
                          "suite waits for mains power and repeats a case that lost it)")
     ap.add_argument("--battery-timeout", type=float, default=90.0,
                     help="minutes to wait for mains power before giving up")
+    ap.add_argument("--no-gpu-probe", action="store_true",
+                    help="skip the GPU speed probe that precedes every case (about 2 s each)")
     args = ap.parse_args(argv)
 
     if args.list or not args.suite:
@@ -253,6 +278,7 @@ def main(argv: Optional[list[str]] = None) -> int:
                     raise SystemExit(f"{exc}; stopping (use --resume to continue later)")
                 if waited:
                     entry["waited_for_mains_s"] = entry.get("waited_for_mains_s", 0.0) + waited
+            gpu = None if args.no_gpu_probe else _gpu_probe()
             try:
                 proc = subprocess.run(_command(case, out, args.repeats, args.max_memory_mb,
                                                args.suite),
@@ -272,6 +298,8 @@ def main(argv: Optional[list[str]] = None) -> int:
                     json.dump({"case": dataclasses.asdict(case),
                                "error": f"timeout after {args.timeout:.0f} s"}, fh, indent=1)
                 print("    TIMEOUT", flush=True)
+            if gpu is not None:
+                _add_to_machine_record(out, gpu_probe_start=gpu)
             why = _invalid_machine_state(out)
             if why is None or args.allow_battery or attempt == 2:
                 if why is not None:

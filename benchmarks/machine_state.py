@@ -17,7 +17,7 @@ import threading
 import time
 from typing import Any, Optional
 
-__all__ = ["power_state", "on_battery", "cpu_probe", "StateWatch", "wait_for_ac"]
+__all__ = ["power_state", "on_battery", "cpu_probe", "gpu_probe", "StateWatch", "wait_for_ac"]
 
 _SYS = "/sys/class/power_supply"
 
@@ -96,6 +96,39 @@ def cpu_probe(threads: Optional[int] = None, loops: int = 80, size: int = 100_00
     return max(one_pass() for _ in range(max(1, repeats)))
 
 
+def gpu_probe(repeats: int = 5) -> Optional[dict[str, float]]:
+    """GEMM throughput of the first CUDA device, ``{"sgemm_gflops", "dgemm_gflops"}``.
+
+    The counterpart of :func:`cpu_probe` for the graphics card: a laptop may cap the power
+    of its GPU without touching the CPU (low battery while charging, a "quiet" profile), and
+    the CPU probe cannot see that.  Returns ``None`` without CuPy or a device.
+
+    Call it in a process of its own (``python machine_state.py --gpu-probe`` prints the
+    result as JSON; ``run_suite.py`` does that before every case): creating a CUDA context
+    adds several hundred megabytes of resident memory, which would change the block sizes
+    PySCF chooses in the case that follows.
+    """
+    try:
+        import cupy as cp
+
+        out: dict[str, float] = {}
+        for key, dtype, n in (("sgemm_gflops", cp.float32, 4096), ("dgemm_gflops", cp.float64, 2048)):
+            a = cp.random.random((n, n), dtype=dtype)
+            stream = cp.cuda.get_current_stream()
+            (a @ a).sum().item()                       # library start-up is not what is probed
+            best = 0.0
+            for _ in range(max(1, repeats)):
+                t0 = time.perf_counter()
+                c = a @ a
+                stream.synchronize()
+                best = max(best, 2.0 * n ** 3 / (time.perf_counter() - t0) / 1e9)
+                del c
+            out[key] = best
+        return out
+    except Exception:  # noqa: BLE001 - no CuPy, no device, no memory: no probe
+        return None
+
+
 class StateWatch:
     """Samples the power state while a case runs and adds up suspended time.
 
@@ -163,3 +196,13 @@ def wait_for_ac(timeout_s: float, poll_s: float = 30.0, log: Any = print) -> flo
         log(f"    mains power is back after {waited / 60:.1f} min; settling for 60 s")
         time.sleep(60.0)
     return waited
+
+
+if __name__ == "__main__":
+    import json
+    import sys
+
+    if "--gpu-probe" in sys.argv:
+        print(json.dumps(gpu_probe()))
+    else:
+        print(json.dumps({"power": power_state(), "cpu_probe": cpu_probe()}))

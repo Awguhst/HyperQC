@@ -166,6 +166,8 @@ def load(directory: str) -> list[dict[str, Any]]:
             "suspended_s": m.get("suspended_s"),
             "cpu_probe_start": m.get("cpu_probe_start"), "cpu_probe_end": m.get("cpu_probe_end"),
             "cpu_probe_min": min(probes) if probes else None,
+            "gpu_probe_sgemm": (m.get("gpu_probe_start") or {}).get("sgemm_gflops"),
+            "gpu_probe_dgemm": (m.get("gpu_probe_start") or {}).get("dgemm_gflops"),
         })
         rows.append(row)
     return rows
@@ -269,6 +271,19 @@ def _machine_lines(ok: list[dict[str, Any]]) -> list[str]:
                      + ", ".join(sorted({f"{r['system']}/{r['basis']} {r['method']} {r['engine']}"
                                          for r in slow}))
                      + " (the machine was slower then: read those rows with care)")
+        out.append(line + ".")
+    for key, what in (("gpu_probe_sgemm", "float32"), ("gpu_probe_dgemm", "float64")):
+        vals = [r[key] for r in rec if r.get(key)]
+        if not vals:
+            continue
+        med = statistics.median(vals)
+        slow = [r for r in rec if r.get(key) and r[key] < 0.85 * med]
+        line = (f"- GPU speed probe before every case ({what} GEMM, separate process): median "
+                f"{med:.0f}, range {min(vals):.0f} to {max(vals):.0f} GFLOP/s")
+        if slow:
+            line += ("; more than 15 % below the median for "
+                     + ", ".join(sorted({f"{r['system']}/{r['basis']} {r['method']} {r['engine']}"
+                                         for r in slow})))
         out.append(line + ".")
     return out
 
@@ -599,7 +614,8 @@ CSV_COLUMNS = ["method", "xc", "system", "basis", "engine", "limits", "nao", "no
                "speedup_vs_gpu4pyscf_fp32", "energy", "e_corr", "delta_e", "converged", "cycles",
                "rss_peak_gib", "vram_peak_gib", "vram_baseline_gib", "gpu_energy_j",
                "loadavg_start", "ac_online", "battery_percent", "on_battery_fraction",
-               "suspended_s", "cpu_probe_start", "cpu_probe_end", "machine_valid",
+               "suspended_s", "cpu_probe_start", "cpu_probe_end", "gpu_probe_sgemm",
+               "gpu_probe_dgemm", "machine_valid",
                "openblas_coretype", "what_ran", "error", "started", "file"]
 
 
