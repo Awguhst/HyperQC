@@ -58,6 +58,68 @@ def test_fingerprint_is_stable_across_calls():
     assert a == b and len(a) == 16
 
 
+def _run_python(code: str, **env: str) -> "subprocess.CompletedProcess[str]":
+    import subprocess
+    import sys
+
+    return subprocess.run([sys.executable, "-c", code], env={**os.environ, **env},
+                          capture_output=True, text=True, timeout=300)
+
+
+def test_calibration_key_does_not_need_cuda():
+    """The calibration file is found without importing CuPy, and under the same
+    key as the full profile gives (fresh interpreter: this one has CuPy loaded)."""
+    import shutil
+
+    if shutil.which("nvidia-smi") is None:
+        pytest.skip("without nvidia-smi only the full probe knows the GPUs")
+    out = _run_python(
+        "import sys\n"
+        "from hyperqc.hardware import discovery\n"
+        "light = discovery.machine_fingerprint()\n"
+        "assert 'cupy' not in sys.modules, 'machine_fingerprint() imported CuPy'\n"
+        "print(light, discovery.detect().fingerprint())\n")
+    assert out.returncode == 0, out.stderr[-2000:]
+    light, full = out.stdout.split()[-2:]
+    assert light == full and len(light) == 16
+
+
+@pytest.mark.gpu
+def test_small_job_does_not_initialise_cuda(tmp_path):
+    """``device="auto"`` hands a small job to PySCF; that decision needs the
+    calibrated CPU rate only and used to create a CUDA context on the way
+    (1.5 s and 0.4 GB of resident memory for nothing)."""
+    import shutil
+
+    from hyperqc.hardware import calibration
+
+    real = calibration.calibration_path()
+    if shutil.which("nvidia-smi") is None or not os.path.exists(real):
+        pytest.skip("needs nvidia-smi and a cached calibration of this machine")
+    shutil.copy(real, tmp_path / os.path.basename(real))
+    out = _run_python(
+        "import sys\n"
+        "from pyscf import gto, scf\n"
+        "from pyscf.mp import dfmp2\n"
+        "import hyperqc\n"
+        "mol = gto.M(atom='O 0 0 0.117; H 0 0.757 -0.470; H 0 -0.757 -0.470', basis='sto-3g',\n"
+        "            verbose=0)\n"
+        "mf = scf.RHF(mol).density_fit().run()\n"
+        "pt = hyperqc.accelerate(dfmp2.DFMP2(mf))\n"
+        "pt.kernel()\n"
+        "assert pt.hyperqc_info['route'] == 'pyscf', pt.hyperqc_info\n"
+        "assert 'cupy' not in sys.modules, 'a job handed to PySCF imported CuPy'\n",
+        HYPERQC_CACHE_DIR=str(tmp_path))
+    assert out.returncode == 0, out.stderr[-2000:]
+
+
+def test_compiler_lookup_is_report_only():
+    """Nine PATH searches took 0.6 s under WSL2 (the Windows directories are on
+    the search path); the runtime probe must not do them."""
+    assert discovery._detect_software([], full=False).compilers == {}
+    assert "gcc" in discovery._detect_software([], full=True).compilers
+
+
 def test_capabilities_follow_the_configuration():
     hyperqc.configure(cpu_threads=2, ram_limit_gb=1.0, device="cpu")
     caps = capabilities()

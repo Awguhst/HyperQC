@@ -28,7 +28,7 @@ T = TypeVar("T")
 
 __all__ = [
     "CPUInfo", "MemoryInfo", "GPUInfo", "StorageInfo", "SoftwareInfo",
-    "HardwareProfile", "detect", "cupy_or_none",
+    "HardwareProfile", "detect", "cupy_or_none", "machine_fingerprint",
 ]
 
 
@@ -82,6 +82,10 @@ class GPUInfo:
     compute_capability: Optional[str] = None
     memory_total_bytes: int = 0
     memory_free_bytes: int = 0
+    #: Total memory as nvidia-smi reports it (0 when the tool is absent).  This,
+    #: not the figure CUDA returns, enters the fingerprint: it is available
+    #: without creating a CUDA context.
+    memory_total_reported_bytes: int = 0
     pcie_gen_current: Optional[int] = None
     pcie_gen_max: Optional[int] = None
     pcie_width_current: Optional[int] = None
@@ -170,7 +174,9 @@ class HardwareProfile:
         parts = [self.cpu.model, str(self.cpu.physical_cores), str(self.cpu.logical_cores),
                  str(round(self.memory.total_bytes / 2**30)), platform.system(),
                  "wsl" if self.is_wsl else "native", f"numpy:{_np.__version__}"]
-        parts += sorted(f"{g.name}:{round(g.memory_total_bytes / 2**30)}" for g in self.gpus)
+        parts += sorted(
+            f"{g.name}:{round((g.memory_total_reported_bytes or g.memory_total_bytes) / 2**30)}"
+            for g in self.gpus)
         return hashlib.sha256("|".join(parts).encode()).hexdigest()[:16]
 
     def to_dict(self) -> dict[str, Any]:
@@ -437,7 +443,14 @@ def _tensor_core_guess(name: str, cc: tuple[int, int]) -> tuple[Optional[bool], 
     return False, False
 
 
-def _detect_gpus(notes: list[str], full: bool = False) -> tuple[list[GPUInfo], Optional[str]]:
+def _detect_gpus(notes: list[str], full: bool = False,
+                 probe_cuda: bool = True) -> tuple[list[GPUInfo], Optional[str]]:
+    """GPUs from nvidia-smi and, with ``probe_cuda``, from a CUDA context.
+
+    ``probe_cuda=False`` lists what nvidia-smi sees and nothing more: importing
+    CuPy and creating a context takes more than a second and adds several
+    hundred megabytes of resident memory, which a job that stays on the CPU
+    should not pay for (see :func:`machine_fingerprint`)."""
     gpus: list[GPUInfo] = []
     smi_cuda: Optional[str] = None
     smi = shutil.which("nvidia-smi")
@@ -454,6 +467,7 @@ def _detect_gpus(notes: list[str], full: bool = False) -> tuple[list[GPUInfo], O
                     uuid="sha256:" + hashlib.sha256(cols[2].encode()).hexdigest()[:12],
                     driver_version=cols[3],
                     memory_total_bytes=int((_to_float(cols[4]) or 0) * 2**20),
+                    memory_total_reported_bytes=int((_to_float(cols[4]) or 0) * 2**20),
                     memory_free_bytes=int((_to_float(cols[5]) or 0) * 2**20),
                     compute_capability=cols[6] if cols[6][:1].isdigit() else None,
                     pcie_gen_current=_to_int(cols[7]), pcie_gen_max=_to_int(cols[8]),
@@ -472,7 +486,7 @@ def _detect_gpus(notes: list[str], full: bool = False) -> tuple[list[GPUInfo], O
     else:
         notes.append("nvidia-smi not found on PATH")
 
-    cp = cupy_or_none()
+    cp = cupy_or_none() if probe_cuda else None
     if cp is not None:
         try:
             ndev = cp.cuda.runtime.getDeviceCount()
@@ -500,7 +514,7 @@ def _detect_gpus(notes: list[str], full: bool = False) -> tuple[list[GPUInfo], O
                 g.cuda_usable = True
             except Exception as exc:  # noqa: BLE001
                 g.notes.append(f"cupy could not initialise this device: {exc}")
-    elif gpus:
+    elif gpus and probe_cuda:
         notes.append("an NVIDIA GPU is visible but CuPy/CUDA runtime is not usable; "
                      "GPU backends are disabled")
     for g in gpus:
@@ -668,8 +682,11 @@ def _detect_software(notes: list[str], full: bool = False) -> SoftwareInfo:
     except Exception:  # noqa: BLE001
         sw.gpu4pyscf_available = False
 
-    for tool in ("gcc", "g++", "gfortran", "clang", "cl", "nvcc", "cmake", "ninja", "make"):
-        sw.compilers[tool] = shutil.which(tool)
+    if full:
+        # report-only, and slow where the search path is long or remote: under
+        # WSL2 it contains the Windows directories and nine look-ups took 0.6 s
+        for tool in ("gcc", "g++", "gfortran", "clang", "cl", "nvcc", "cmake", "ninja", "make"):
+            sw.compilers[tool] = shutil.which(tool)
 
     def _other_pythons() -> None:
         found: list[str] = []
@@ -750,6 +767,40 @@ def detect(refresh: bool = False, storage_paths: Optional[list[str]] = None,
     prof.probe_notes = notes
     _cached = prof
     return prof
+
+
+_fingerprint: Optional[str] = None
+
+
+def machine_fingerprint() -> str:
+    """``detect().fingerprint()`` without creating a CUDA context when possible.
+
+    The fingerprint is the key of the calibration cache, and the calibrated CPU
+    rate is what decides whether a job is too small for the GPU path.  That
+    decision must not itself initialise CUDA (measured: 1.5 s and 0.4 GB of
+    resident memory on the reference machine), so the key is computed from the
+    CPU, the memory size and what nvidia-smi lists.  Where nvidia-smi is
+    missing the full probe is the only way to learn about the GPUs and is used.
+    """
+    global _fingerprint
+    if _fingerprint is not None:
+        return _fingerprint
+    if _cached is not None:
+        _fingerprint = _cached.fingerprint()
+        return _fingerprint
+    if shutil.which("nvidia-smi") is None:
+        _fingerprint = detect().fingerprint()
+        return _fingerprint
+    notes: list[str] = []
+    is_wsl = _is_wsl()
+    prof = HardwareProfile(is_wsl=is_wsl)
+    prof.cpu = _guard(notes, "cpu", lambda: _detect_cpu(notes), CPUInfo())
+    prof.memory = _guard(notes, "memory", lambda: _detect_memory(notes, is_wsl, False),
+                         MemoryInfo())
+    prof.gpus = _guard(notes, "gpu", lambda: _detect_gpus(notes, False, probe_cuda=False),
+                       ([], None))[0]
+    _fingerprint = prof.fingerprint()
+    return _fingerprint
 
 
 # --------------------------------------------------------------------------
@@ -850,9 +901,10 @@ def _render_markdown(p: HardwareProfile) -> str:
             f"| {lib.get('user_api')} | {lib.get('internal_api')} | {lib.get('version')} | "
             f"{lib.get('threading_layer')} | {lib.get('architecture')} | "
             f"{lib.get('num_threads')} |")
-    lines += ["", "### Toolchain", "", "| Tool | Path |", "|---|---|"]
-    for tool, path in s.compilers.items():
-        lines.append(f"| {tool} | {path or 'not found'} |")
+    if s.compilers:                 # collected by the full probe only
+        lines += ["", "### Toolchain", "", "| Tool | Path |", "|---|---|"]
+        for tool, path in s.compilers.items():
+            lines.append(f"| {tool} | {path or 'not found'} |")
     if s.other_pythons:
         lines += ["", "### Python interpreters found", ""]
         lines += [f"- `{x}`" for x in s.other_pythons]

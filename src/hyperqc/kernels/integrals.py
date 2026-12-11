@@ -144,6 +144,14 @@ def _block_limit(cuda: Any, nao: int, nocc: int, nvir: int) -> tuple[Any, int]:
         if pinned_cap >= 8:
             max_p = min(max_p, pinned_cap)
         if max_p >= 1:
+            # The two host slots of the stream are page-locked, and locking is
+            # slow (seconds per GiB): blocks only need to be large enough for
+            # efficient GEMMs, so their size is capped in bytes (D-073).
+            from ..config import get_config
+
+            cap_bytes = int(get_config().tuning.get("ovl_stream_block_bytes", 64 * 2**20))
+            if cap_bytes > 0:
+                max_p = min(max_p, max(1, cap_bytes // (npair * 8)))
             return cuda, min(max_p, 512)
         cuda = None
     max_p = int(0.25 * mgr.available("ram") // ((npair + nocc * nvir) * 8))

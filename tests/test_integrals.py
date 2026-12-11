@@ -121,6 +121,41 @@ def test_build_ovl_matches_reference(dimer_parts, device, home, streamed, reques
 
 
 @pytest.mark.gpu
+def test_stream_blocks_are_capped_in_bytes(cp):
+    """The host slots of the integral stream are page-locked, which costs seconds
+    per GiB: a block is bounded in bytes, not only in auxiliary functions."""
+    from hyperqc.backends import get_cuda_backend
+
+    cuda = get_cuda_backend()
+    nao, nocc, nvir = 400, 30, 370
+    npair = nao * (nao + 1) // 2
+    with hyperqc.config_context(tuning={"ovl_stream_block_bytes": 0}):        # no byte cap
+        _dev, unlimited = hi._block_limit(cuda, nao, nocc, nvir)
+    with hyperqc.config_context(tuning={"ovl_stream_block_bytes": 16 * 2**20}):
+        dev, capped = hi._block_limit(cuda, nao, nocc, nvir)
+    assert dev is cuda
+    assert capped == min(unlimited, 16 * 2**20 // (npair * 8))
+    with hyperqc.config_context(tuning={}):                                    # default: 64 MiB
+        _dev, default = hi._block_limit(cuda, nao, nocc, nvir)
+    assert capped <= default <= unlimited and default * npair * 8 <= 64 * 2**20
+    # a pair list larger than the cap still gets one function per block
+    with hyperqc.config_context(tuning={"ovl_stream_block_bytes": 1024}):
+        assert hi._block_limit(cuda, nao, nocc, nvir)[1] == 1
+
+
+@pytest.mark.gpu
+def test_build_ovl_with_byte_capped_blocks(dimer_parts, cp):
+    mol, auxmol, occ, vir, ref = dimer_parts
+    npair = mol.nao_nr() * (mol.nao_nr() + 1) // 2
+    with hyperqc.config_context(tuning={"ovl_stream_block_bytes": 10 * npair * 8}):
+        b, info = hi.build_ovL(mol, auxmol, occ, vir, device="cuda", home="vram")
+        got = b.to_numpy()
+        b.close()
+    assert info.n_blocks > 5 and info.stream["blocks"] == info.n_blocks
+    np.testing.assert_allclose(got, ref, atol=2e-9)
+
+
+@pytest.mark.gpu
 def test_streamed_fit_with_many_small_blocks(dimer_parts, monkeypatch):
     mol, auxmol, occ, vir, ref = dimer_parts
     real = hi._block_limit

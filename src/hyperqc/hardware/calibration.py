@@ -33,7 +33,7 @@ from typing import Any, Callable, Optional
 import numpy as np
 
 from .capabilities import capabilities
-from .discovery import cupy_or_none, detect
+from .discovery import cupy_or_none, detect, machine_fingerprint
 from .topology import limit_threads, thread_budget
 
 __all__ = ["Calibration", "run_calibration", "load_calibration", "calibration_path",
@@ -510,7 +510,7 @@ def run_calibration(quick: bool = True, save: bool = True, verbose: bool = False
     caps = capabilities(refresh=True)
     cp = cupy_or_none() if caps.has_cuda else None
     threads = caps.cpu_threads
-    cal = Calibration(fingerprint=prof.fingerprint(), quick=quick, cpu_threads=threads,
+    cal = Calibration(fingerprint=machine_fingerprint(), quick=quick, cpu_threads=threads,
                       created=_dt.datetime.now(_dt.timezone.utc).isoformat(timespec="seconds"))
 
     def log(msg: str) -> None:
@@ -593,7 +593,7 @@ def run_calibration(quick: bool = True, save: bool = True, verbose: bool = False
 def calibration_path(fingerprint: Optional[str] = None) -> str:
     base = os.environ.get("HYPERQC_CACHE_DIR") or os.path.join(
         os.path.expanduser("~"), ".cache", "hyperqc")
-    fingerprint = fingerprint or detect().fingerprint()
+    fingerprint = fingerprint or machine_fingerprint()
     return os.path.join(base, f"calibration_{fingerprint}.json")
 
 
@@ -625,9 +625,11 @@ def load_calibration(auto_run: bool = True) -> Optional[Calibration]:
                     data = json.load(fh)
                 if data.get("schema") == SCHEMA_VERSION:
                     cal = Calibration.from_dict(data)
-                    # a calibration made without a GPU is stale once one is usable
-                    if not (capabilities().has_cuda and not any(
-                            k.startswith("gpu:") for k in cal.gemm)):
+                    # A calibration made without a GPU is stale once one is usable.
+                    # The device is only asked when the file has no GPU entries:
+                    # the usual case must not create a CUDA context (a job that
+                    # turns out to be too small for the GPU would pay for it).
+                    if any(k.startswith("gpu:") for k in cal.gemm) or not capabilities().has_cuda:
                         _active = cal
                         return cal
             except (OSError, ValueError, TypeError):
