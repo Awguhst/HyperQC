@@ -46,7 +46,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 ENGINES = ("pyscf", "gpu4pyscf", "gpu4pyscf-fp32", "hyperqc-cpu", "hyperqc-cuda",
            "hyperqc-hybrid", "hyperqc-auto", "hyperqc-balanced", "hyperqc-fast")
-METHODS = ("df-rhf", "df-rks", "df-mp2")
+METHODS = ("df-rhf", "df-rks", "df-mp2", "ccsd", "df-ccsd")
 HQ = {"hyperqc-cpu": ("cpu", "strict"), "hyperqc-cuda": ("cuda", "strict"),
       "hyperqc-hybrid": ("hybrid", "strict"), "hyperqc-auto": ("auto", "strict"),
       "hyperqc-balanced": ("auto", "balanced"), "hyperqc-fast": ("auto", "experimental_fast")}
@@ -100,6 +100,49 @@ def _git_commit() -> Optional[str]:
         return head[:12]
     except OSError:
         return None
+
+
+def _reference_scf(mf: Any, mol: Any, kind: str, args: argparse.Namespace) -> dict[str, Any]:
+    """Converge the reference SCF, or load it from the cache.
+
+    Every engine of a case then starts from bit-identical orbitals, and a
+    suite does not spend most of its time repeating the same (untimed) SCF.
+    The key contains a hash of geometry and basis, so a changed molecule
+    never meets a stale file."""
+    import hashlib
+
+    import numpy as np
+    from pyscf.lib import chkfile
+
+    t0 = time.perf_counter()
+    path = None
+    if args.scf_cache:
+        tag = hashlib.sha1(np.ascontiguousarray(mol.atom_coords()).tobytes()
+                           + repr(sorted(mol._basis.keys())).encode()
+                           + str(mol.nao_nr()).encode()).hexdigest()[:12]
+        path = os.path.join(args.scf_cache, f"{args.system}__{args.basis}__{kind}__{tag}.chk")
+        if os.path.exists(path):
+            try:
+                data = chkfile.load(path, "scf")
+            except Exception:  # noqa: BLE001 - unreadable cache: recompute
+                data = None
+            if data and data.get("mo_coeff") is not None:
+                mf.e_tot = float(data["e_tot"])
+                mf.mo_energy, mf.mo_occ, mf.mo_coeff = (data["mo_energy"], data["mo_occ"],
+                                                        data["mo_coeff"])
+                mf.converged = True
+                return {"e_tot": mf.e_tot, "converged": True, "cached": True,
+                        "seconds": time.perf_counter() - t0}
+    mf.conv_tol = 1e-10
+    mf.kernel()
+    if not mf.converged:
+        raise SystemExit("reference SCF did not converge")
+    if path:
+        os.makedirs(args.scf_cache, exist_ok=True)
+        chkfile.save(path, "scf", {"e_tot": mf.e_tot, "mo_energy": mf.mo_energy,
+                                   "mo_occ": mf.mo_occ, "mo_coeff": mf.mo_coeff})
+    return {"e_tot": float(mf.e_tot), "converged": True, "cached": False,
+            "seconds": time.perf_counter() - t0}
 
 
 def build_case(args: argparse.Namespace) -> tuple[Callable[[], dict[str, Any]], dict[str, Any]]:
@@ -168,6 +211,10 @@ def build_case(args: argparse.Namespace) -> tuple[Callable[[], dict[str, Any]], 
                     "cycles": int(getattr(mf, "cycles", -1) or -1), **extra}
         return run_once, meta
 
+    # ------------------------------------------------------------------ CCSD
+    if args.method in ("ccsd", "df-ccsd"):
+        return _build_cc_case(args, mol, meta, hq), meta
+
     # ------------------------------------------------------------------ MP2
     ri = args.auxbasis or _ri_basis(args.basis)
     meta["auxbasis"] = ri
@@ -181,14 +228,9 @@ def build_case(args: argparse.Namespace) -> tuple[Callable[[], dict[str, Any]], 
         meta["frozen"] = frozen
         meta["nocc_active"] = nocc - frozen
     # reference: converged DF-RHF on the CPU, identical for every engine, not timed
-    t0 = time.perf_counter()
     mf = scf.RHF(mol).density_fit(auxbasis="def2-universal-jkfit")
-    mf.conv_tol = 1e-10
-    mf.kernel()
-    meta["reference"] = {"method": "DF-RHF/def2-universal-jkfit (PySCF CPU)", "e_tot": float(mf.e_tot),
-                         "converged": bool(mf.converged), "seconds": time.perf_counter() - t0}
-    if not mf.converged:
-        raise SystemExit("reference SCF did not converge")
+    meta["reference"] = {"method": "DF-RHF/def2-universal-jkfit (PySCF CPU)",
+                         **_reference_scf(mf, mol, "df-rhf", args)}
     mf.with_df._cderi = None        # free the JK tensor: the MP2 step must not benefit from it
     gmf = None
     e_ref = float(mf.e_tot)
@@ -232,6 +274,79 @@ def build_case(args: argparse.Namespace) -> tuple[Callable[[], dict[str, Any]], 
     return run_once, meta
 
 
+def _build_cc_case(args: argparse.Namespace, mol: Any, meta: dict[str, Any],
+                   hq: Optional[tuple[str, str]]) -> Callable[[], dict[str, Any]]:
+    """Closed-shell CCSD from a converged reference SCF.  The timed region is
+    the whole coupled-cluster step: integral transformation plus iterations to
+    PySCF's default convergence thresholds (the same for every engine)."""
+    from pyscf import df, scf
+    from pyscf.cc import ccsd, dfccsd
+    from pyscf.data import elements
+
+    engine = args.engine
+    use_df = args.method == "df-ccsd"
+    frozen = elements.chemcore(mol) if args.frozen_core else None
+    nocc = mol.nelectron // 2 - (frozen or 0)
+    meta.update(frozen=frozen, nocc_active=nocc, nvir=mol.nao_nr() - mol.nelectron // 2)
+    if use_df:
+        ri = args.auxbasis or _ri_basis(args.basis)
+        meta["auxbasis"] = ri
+        meta["naux"] = df.addons.make_auxmol(mol, ri).nao_nr()
+        mf = scf.RHF(mol).density_fit(auxbasis="def2-universal-jkfit")
+        meta["reference"] = {"method": "DF-RHF/def2-universal-jkfit (PySCF CPU)",
+                             **_reference_scf(mf, mol, "df-rhf", args)}
+    else:
+        mf = scf.RHF(mol)
+        meta["reference"] = {"method": "RHF, exact integrals (PySCF CPU)",
+                             **_reference_scf(mf, mol, "rhf", args)}
+    if use_df:
+        mf.with_df._cderi = None    # the CC step must not benefit from the JK tensor
+    e_ref = float(mf.e_tot)
+    gmf = None
+    if engine.startswith("gpu4pyscf"):
+        if use_df or engine != "gpu4pyscf":
+            raise SystemExit(f"engine {engine} does not apply to {args.method} "
+                             "(GPU4PySCF has no density-fitted CCSD)")
+        gmf = mf.to_gpu()
+        meta["notes"] = ["GPU4PySCF: get_e_hf() replaced by the reference SCF energy"]
+
+    def make_cpu() -> Any:
+        if use_df:
+            mycc = dfccsd.RCCSD(mf, frozen=frozen)
+            mycc.with_df = df.DF(mol, auxbasis=ri)
+        else:
+            mycc = ccsd.CCSD(mf, frozen=frozen)
+        return mycc
+
+    def run_once() -> dict[str, Any]:
+        extra: dict[str, Any] = {}
+        t0 = time.perf_counter()
+        if engine == "pyscf":
+            mycc = make_cpu()
+            mycc.kernel()
+        elif engine == "gpu4pyscf":
+            from gpu4pyscf.cc import ccsd_incore
+
+            mycc = ccsd_incore.CCSD(gmf, frozen=frozen)
+            mycc.get_e_hf = lambda *a, **k: e_ref
+            mycc.kernel()
+            _gpu_sync()
+        elif hq is not None:
+            import hyperqc
+
+            mycc = hyperqc.accelerate(make_cpu(), device=hq[0], precision=hq[1])
+            mycc.kernel()
+            extra = {"hyperqc_info": mycc.hyperqc_info}
+        else:
+            raise SystemExit(f"engine {engine} does not apply to {args.method}")
+        wall = time.perf_counter() - t0
+        e_corr = float(mycc.e_corr)
+        return {"wall_s": wall, "energy": e_ref + e_corr, "e_corr": e_corr,
+                "converged": bool(mycc.converged),
+                "cycles": int(getattr(mycc, "cycles", -1) or -1), **extra}
+    return run_once
+
+
 def main(argv: Optional[list[str]] = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--system", required=True)
@@ -249,6 +364,8 @@ def main(argv: Optional[list[str]] = None) -> int:
     ap.add_argument("--variant", default=None,
                     help="name of the environment variant this process was started in "
                          "(set by run_suite.py; stored with the record)")
+    ap.add_argument("--scf-cache", default=None,
+                    help="directory for converged reference SCF orbitals (MP2 / CC cases)")
     ap.add_argument("--out", default=None)
     args = ap.parse_args(argv)
 

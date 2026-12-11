@@ -187,7 +187,8 @@ def cmd_validate(args: argparse.Namespace) -> int:
     import hyperqc
     from hyperqc.hardware.capabilities import capabilities
 
-    hyperqc.configure(tuning={"mp2_upstream_below_s": 0.0, "mp2_fp32_min_seconds": 0.0})
+    hyperqc.configure(tuning={"mp2_upstream_below_s": 0.0, "mp2_fp32_min_seconds": 0.0,
+                              "ccsd_upstream_below_s": 0.0})
     caps = capabilities()
     devices = ["cpu"] + (["cuda", "hybrid"] if caps.has_cuda else [])
     failures = 0
@@ -235,6 +236,25 @@ def cmd_validate(args: argparse.Namespace) -> int:
                 sm.kernel()
                 check(f"DF-RHF {name} [cuda: {sm.hyperqc_info.get('engine')}]",
                       sm.e_tot, mf.e_tot, 1e-7)
+    # coupled cluster: the GPU ladder against PySCF (smallest validation molecule)
+    from pyscf import cc
+
+    name, mol = _validation_cases()[0]
+    for kind in ("CCSD", "DF-CCSD"):
+        mf = (scf.RHF(mol).density_fit() if kind.startswith("DF") else scf.RHF(mol)).run(
+            conv_tol=1e-11)
+        ref = cc.CCSD(mf, frozen=2)
+        ref.conv_tol, ref.conv_tol_normt = 1e-9, 1e-7
+        ref.kernel()
+        modes = [("cpu", "strict")] + ([("cuda", "strict"), ("cuda", "balanced")]
+                                       if caps.has_cuda else [])
+        for dev, prec in modes:
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore")
+                my = hyperqc.accelerate(cc.CCSD(mf, frozen=2), device=dev, precision=prec)
+                my.conv_tol, my.conv_tol_normt = 1e-9, 1e-7
+                my.kernel()
+            check(f"{kind} {name} [{dev}, {prec}]", my.e_corr, ref.e_corr, 1e-8)
     width = max(len(r[0]) for r in rows)
     for label, diff, tol, ok in rows:
         print(f"{label:{width}s}  deviation {diff:+.2e}  tolerance {tol:.0e}  "

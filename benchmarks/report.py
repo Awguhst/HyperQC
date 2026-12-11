@@ -73,8 +73,24 @@ def _hyperqc_summary(run: dict[str, Any]) -> str:
     info = run.get("hyperqc_info") or {}
     if not info:
         return ""
+    if "ladder" in info:                       # CCSD adapter
+        lad = info["ladder"]
+        plans = ", ".join(f"{k}: {v['plan']}" for k, v in sorted(lad.get("plans", {}).items()))
+        bits = [f"ladder on GPU ({plans})",
+                "other terms concurrently on CPU" if info.get("overlap") else "terms in sequence"]
+        if lad.get("scheme") == "fp64":
+            bits.append(f"{lad.get('fp64_device', 0)} float64 evaluations, "
+                        f"{lad.get('seconds', 0.0):.1f} s")
+        else:
+            bits.append(f"{lad.get('fp32', 0)} float32 increments, "
+                        f"{lad.get('references', 0)} float64 references, "
+                        f"{lad.get('seconds', 0.0):.1f} s")
+            if lad.get("last_error_over_change") is not None:
+                bits.append(f"last float32 error / change {lad['last_error_over_change']:.1e}")
+        return "; ".join(bits)
     if info.get("route") == "pyscf":
-        return "handed to PySCF (small problem)"
+        return "handed to PySCF (" + ("small problem" if "threshold_seconds" in info
+                                      else str(info.get("reason", ""))[:80]) + ")"
     if "pairs" in info:
         pr, ig = info["pairs"], info.get("integrals", {})
         bits = [f"pairs: {pr.get('device')}"]
@@ -120,7 +136,10 @@ def load(directory: str) -> list[dict[str, Any]]:
             "frozen_core": case.get("frozen_core"),
             "nao": mol.get("nao"), "nocc": mol.get("nocc_active", mol.get("nocc")),
             "nvir": mol.get("nvir"), "naux": mol.get("naux"),
-            "cold_s": rec.get("cold_s"), "warm_median_s": warm.get("median_s"),
+            # cases run once only (long CCSD jobs) are compared on that run
+            "cold_s": rec.get("cold_s"),
+            "warm_median_s": warm.get("median_s", rec.get("cold_s")),
+            "single_run": not warm and rec.get("cold_s") is not None,
             "warm_min_s": warm.get("min_s"), "warm_max_s": warm.get("max_s"),
             "warm_stdev_s": warm.get("stdev_s"), "warm_n": warm.get("n"),
             "energy": rec.get("energy"), "e_corr": runs[-1].get("e_corr"),
@@ -168,6 +187,8 @@ def derive(rows: list[dict[str, Any]]) -> None:
 
 
 def problem_size(row: dict[str, Any]) -> float:
+    if row.get("method") in ("ccsd", "df-ccsd") and row.get("nocc") and row.get("nvir"):
+        return float(row["nocc"]) ** 2 * float(row["nvir"]) ** 4
     if row.get("naux") and row.get("nocc") and row.get("nvir"):
         return float(row["nocc"]) ** 2 * float(row["nvir"]) ** 2 * float(row["naux"])
     return float(row.get("nao") or 0) ** 3
@@ -221,8 +242,11 @@ def markdown(rows: list[dict[str, Any]], name: str, suite: dict[str, Any],
     out.append(f"- Hardware: {_hardware_line()}.")
     out.append("- Software: " + ", ".join(f"{k} {v}" for k, v in versions.items()
                                           if v and k not in ("platform",)) + ".")
+    counts = sorted({int(r["warm_n"]) for r in ok if r.get("warm_n")})
+    n_txt = (f"{counts[0]}" if len(counts) == 1 else
+             f"{counts[0]} to {counts[-1]} (fewer for the long cases)") if counts else "no"
     out.append("- Protocol: one process per case, cases strictly sequential; one cold run, then "
-               f"{suite.get('repeats', 'n')} warm runs with a fresh method object each; times are "
+               f"{n_txt} warm runs with a fresh method object each; times are "
                "wall-clock seconds. Speed-ups are ratios of warm medians (>1: faster than the "
                "reference).")
     mp2 = any(r["method"] == "df-mp2" for r in rows)
@@ -231,6 +255,15 @@ def markdown(rows: list[dict[str, Any]], name: str, suite: dict[str, Any],
                    "transformation, fit, pair energies; no amplitudes stored) on a converged "
                    "DF-RHF reference computed beforehand with PySCF; identical RI basis and "
                    "frozen core for every engine.")
+    if any(r["method"] in ("ccsd", "df-ccsd") for r in rows):
+        out.append("- CCSD: the whole coupled-cluster step is timed (integral transformation and "
+                   "iterations to PySCF's default thresholds, conv_tol 1e-7 Eh and 1e-5 on the "
+                   "amplitudes) on a converged RHF reference; frozen core. GPU4PySCF's CCSD is "
+                   "integral-direct on the GPU and exists for conventional integrals only.")
+    if any(r.get("single_run") for r in ok):
+        out.append("- Cases marked *single run* were executed once (no warm repetitions); their "
+                   "one wall time takes the place of the warm median, so they carry no "
+                   "information about scatter.")
     for note in sorted({n for r in rows for n in r["notes"]}):
         out.append(f"- Note: {note}.")
     loads = [r["loadavg_start"] for r in ok if r["loadavg_start"] is not None]
@@ -251,7 +284,13 @@ def markdown(rows: list[dict[str, Any]], name: str, suite: dict[str, Any],
     for method in sorted({k[0] for k in cases}):
         mcases = [k for k in cases if k[0] == method]
         out.append(f"## {method.upper()}: speed-up summary\n")
-        if method == "df-mp2":
+        if method in ("ccsd", "df-ccsd"):
+            cols = [("hyperqc-auto", "speedup_vs_pyscf_stock", "auto vs PySCF as installed"),
+                    ("hyperqc-auto", "speedup_vs_best_pyscf", "auto vs best PySCF"),
+                    ("hyperqc-balanced", "speedup_vs_best_pyscf", "balanced vs best PySCF"),
+                    ("hyperqc-auto", "speedup_vs_gpu4pyscf", "auto vs GPU4PySCF"),
+                    ("gpu4pyscf", "speedup_vs_best_pyscf", "GPU4PySCF vs best PySCF")]
+        elif method == "df-mp2":
             cols = [("hyperqc-auto", "speedup_vs_pyscf_stock", "auto vs PySCF as installed"),
                     ("hyperqc-auto", "speedup_vs_best_pyscf", "auto vs best PySCF"),
                     ("hyperqc-auto", "speedup_vs_gpu4pyscf", "auto vs GPU4PySCF"),
@@ -311,6 +350,12 @@ def markdown(rows: list[dict[str, Any]], name: str, suite: dict[str, Any],
                 gtxt = _f(r.get(gpu_ref), "{:.2f}x")
                 if gpu_ref.endswith("fp32") and gtxt != "–":
                     gtxt += " (FP32)"
+                if r.get("single_run"):
+                    label += " (single run)"
+                if r.get("cycles") and r["cycles"] > 0 and method in ("ccsd", "df-ccsd"):
+                    label += f", {r['cycles']} iterations"
+                if r.get("converged") is False:
+                    label += ", **not converged**"
                 out.append(
                     f"| {label} | {_f(r['cold_s'], '{:.2f}')} | {_f(r['warm_median_s'])} | "
                     f"{_f(r['warm_min_s'])} | {_f(r['warm_max_s'])} | "
@@ -407,7 +452,8 @@ def figure_times(rows: list[dict[str, Any]], method: str, path: str) -> bool:
     for idx in range(len(cases), nrow * ncol):
         axes[idx // ncol][idx % ncol].set_visible(False)
     what = {"df-mp2": "DF-MP2 correlation step", "df-rhf": "DF-RHF from scratch",
-            "df-rks": "DF-RKS from scratch"}.get(method, method)
+            "df-rks": "DF-RKS from scratch", "ccsd": "CCSD (conventional integrals)",
+            "df-ccsd": "DF-CCSD"}.get(method, method)
     fig.suptitle(f"{what}: warm wall time per engine", x=0.01, ha="left", fontsize=12,
                  color=INK, fontweight="bold")
     fig.text(0.01, 1 - 0.55 / fig.get_figheight(),
@@ -477,8 +523,8 @@ def figure_speedup(rows: list[dict[str, Any]], method: str, path: str) -> bool:
     top = max(y for _l, ys in data for y in ys if y)
     ax.set_ylim(0, max(1.2, top * 1.15))
     ax.set_ylabel("speed-up (ratio of warm medians)", fontsize=8.5, color=INK2)
-    what = {"df-mp2": "DF-MP2 correlation step", "df-rhf": "DF-RHF", "df-rks": "DF-RKS"}.get(
-        method, method)
+    what = {"df-mp2": "DF-MP2 correlation step", "df-rhf": "DF-RHF", "df-rks": "DF-RKS",
+            "ccsd": "CCSD", "df-ccsd": "DF-CCSD"}.get(method, method)
     ax.set_title(f"{what}: HyperQC relative to the reference implementations", fontsize=11.5,
                  color=INK, loc="left", fontweight="bold", pad=30)
     ax.text(0.0, 1.035, "Systems ordered by problem size; above 1 HyperQC is faster. "

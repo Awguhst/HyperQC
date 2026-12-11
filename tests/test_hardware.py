@@ -123,7 +123,9 @@ def test_lookup_resolves_the_most_specific_class(water_dimer):
     assert compatibility.lookup(scf.ROHF(water_dimer))["id"] == "scf-other"
     assert compatibility.lookup(dfmp2.DFMP2(mf))["id"] == "df-rmp2"
     assert compatibility.lookup(mp.MP2(mf))["id"] == "mp2-conventional"
-    assert compatibility.lookup(cc.CCSD(mf))["id"] == "ccsd"
+    assert compatibility.lookup(cc.CCSD(mf))["id"] == "rccsd"
+    assert compatibility.lookup(cc.CCSD(mf.density_fit()))["id"] == "rccsd"
+    assert compatibility.lookup(cc.UCCSD(scf.UHF(water_dimer)))["id"] == "ccsd-open-shell"
     assert compatibility.lookup(object()) is None
 
 
@@ -135,7 +137,7 @@ def test_statuses_match_what_accelerate_does(water_dimer):
     from pyscf.mp import dfmp2
 
     mf = scf.RHF(water_dimer)
-    cases = [dfmp2.DFMP2(mf), mp.MP2(mf), cc.CCSD(mf), mf]
+    cases = [dfmp2.DFMP2(mf), mp.MP2(mf), cc.CCSD(mf), cc.UCCSD(scf.UHF(water_dimer)), mf]
     for obj in cases:
         status = compatibility.lookup(obj)["status"]
         with warnings.catch_warnings(record=True) as caught:

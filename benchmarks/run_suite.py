@@ -56,6 +56,7 @@ class Case:
     vram_limit_gb: Optional[float] = None
     ram_limit_gb: Optional[float] = None
     tag: str = ""                  # distinguishes otherwise identical cases (resource limits)
+    repeats: Optional[int] = None  # warm repetitions; None: the suite default
 
     @property
     def ident(self) -> str:
@@ -76,14 +77,27 @@ def _scf(systems: list[tuple[str, str]], method: str, xc: Optional[str] = None,
     return [Case(s, b, method, e, xc=xc) for s, b in systems for e in engines]
 
 
+CC_ENGINES = ("pyscf@stock", "pyscf", "gpu4pyscf", "hyperqc-auto", "hyperqc-balanced")
+
+
+def _cc(systems: list[tuple[str, str]], method: str, engines: tuple[str, ...] = CC_ENGINES,
+        repeats: Optional[int] = 1) -> list[Case]:
+    if method == "df-ccsd":         # GPU4PySCF has no density-fitted CCSD
+        engines = tuple(e for e in engines if not e.startswith("gpu4pyscf"))
+    return [Case(s, b, method, e, frozen_core=True, repeats=repeats)
+            for s, b in systems for e in engines]
+
+
 SUITES: dict[str, tuple[str, list[Case]]] = {
     "smoke": ("two tiny cases per method, to check the tooling",
               _mp2([("water", "cc-pvdz")], ("pyscf", "hyperqc-auto"))
               + _scf([("water", "def2-svp")], "df-rhf", engines=("pyscf", "hyperqc-auto"))),
     "mp2": ("frozen-core DF-MP2 energy on a converged DF-RHF reference, small to medium systems",
-            _mp2([("water10", "cc-pvdz"), ("benzene", "cc-pvtz"), ("anthracene", "cc-pvdz"),
-                  ("naphthalene", "cc-pvtz"), ("vitamin_c", "cc-pvtz"), ("alkane8", "cc-pvtz"),
+            _mp2([("water10", "cc-pvdz"), ("benzene", "cc-pvtz"), ("naphthalene", "cc-pvtz"),
                   ("coronene", "cc-pvdz"), ("anthracene", "cc-pvtz")])),
+    "mp2-more": ("further DF-MP2 systems (same protocol as 'mp2')",
+                 _mp2([("anthracene", "cc-pvdz"), ("vitamin_c", "cc-pvtz"),
+                       ("alkane8", "cc-pvtz")])),
     "mp2-large": ("frozen-core DF-MP2, the largest systems this machine holds",
                   _mp2([("tetracene", "cc-pvtz"), ("water32", "cc-pvdz")],
                        ("pyscf@tuned", "gpu4pyscf", "gpu4pyscf-fp32", "hyperqc-auto",
@@ -102,19 +116,29 @@ SUITES: dict[str, tuple[str, list[Case]]] = {
     "scf": ("density-fitted RHF and RKS/B3LYP from scratch (HyperQC delegates to GPU4PySCF "
             "above a measured size and otherwise runs PySCF)",
             _scf([("water", "def2-tzvpp"), ("water5", "def2-svp"), ("benzene", "def2-tzvpp"),
-                  ("water10", "def2-tzvpp"), ("vitamin_c", "def2-tzvpp"),
-                  ("anthracene", "def2-tzvpp")], "df-rhf")
+                  ("water10", "def2-tzvpp"), ("vitamin_c", "def2-tzvpp")], "df-rhf")
             + _scf([("water", "def2-tzvpp"), ("water5", "def2-svp"), ("benzene", "def2-tzvpp"),
-                    ("water10", "def2-tzvpp"), ("vitamin_c", "def2-tzvpp")], "df-rks", xc="b3lyp")),
+                    ("vitamin_c", "def2-tzvpp")], "df-rks", xc="b3lyp")),
+    "cc": ("frozen-core closed-shell CCSD to PySCF's default convergence on a converged RHF "
+           "reference: integral transformation plus iterations (HyperQC: particle-particle "
+           "ladder on the GPU, the other terms concurrently on the CPU)",
+           _cc([("water", "cc-pvtz"), ("benzene", "cc-pvdz")], "ccsd")
+           + _cc([("water", "cc-pvtz"), ("benzene", "cc-pvdz"), ("naphthalene", "cc-pvdz")],
+                 "df-ccsd")
+           + _cc([("naphthalene", "cc-pvdz")], "ccsd",
+                 ("pyscf", "gpu4pyscf", "hyperqc-auto", "hyperqc-balanced"), repeats=0)),
 }
 
 
 def _command(case: Case, out: str, repeats: int, max_memory_mb: int, suite: str) -> list[str]:
     engine, _, variant = case.engine.partition("@")
+    if case.repeats is not None:
+        repeats = case.repeats
     cmd = [sys.executable, os.path.join(HERE, "run_case.py"), "--system", case.system,
            "--basis", case.basis, "--method", case.method, "--engine", engine,
            "--repeats", str(repeats), "--max-memory-mb", str(max_memory_mb),
-           "--label", suite, "--out", out]
+           "--label", suite, "--out", out,
+           "--scf-cache", os.path.join(os.path.dirname(os.path.dirname(out)), "_scf_cache")]
     if variant:
         cmd += ["--variant", variant]
     if case.frozen_core:

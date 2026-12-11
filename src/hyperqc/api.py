@@ -58,6 +58,30 @@ def _df_rmp2(obj: Any, device: Optional[str], precision: Optional[str]) -> Optio
     return new
 
 
+@_register("RCCSD")
+def _rccsd(obj: Any, device: Optional[str], precision: Optional[str]) -> Optional[Any]:
+    from pyscf.cc import ccsd, dfccsd
+
+    from .adapters import cc as _cc
+
+    if isinstance(obj, (_cc.CCSD, _cc.DFCCSD)):
+        if device is not None:
+            obj.hyperqc_device = device
+        if precision is not None:
+            obj.hyperqc_precision = precision
+        return obj
+    if type(obj) is dfccsd.RCCSD:
+        new = obj.view(_cc.DFCCSD)
+    elif type(obj) is ccsd.CCSD:
+        new = obj.view(_cc.CCSD)
+    else:
+        return None
+    new.hyperqc_device = device
+    new.hyperqc_precision = precision
+    new.hyperqc_info = {}
+    return new
+
+
 @_register("SCF (GPU4PySCF delegation)")
 def _scf(obj: Any, device: Optional[str], precision: Optional[str]) -> Optional[Any]:
     from pyscf.scf import hf

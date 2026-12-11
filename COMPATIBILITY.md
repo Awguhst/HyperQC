@@ -27,7 +27,9 @@ A status describes what is implemented and tested in this repository. Anything n
 | SCF | RKS and DF-RKS (LDA, GGA, hybrid) | **GPU4PySCF delegated** | cpu, cuda | strict | no | Delegated to GPU4PySCF above a measured size threshold when it is installed; otherwise stock PySCF under HyperQC's thread budget. Results are copied back as NumPy arrays. gpu4pyscf-libxc 0.9.0 crashed on hybrid functionals on the reference machine; use another version. |
 | SCF | UKS and DF-UKS | **Implemented but untested** | cpu, cuda | strict | no | Same delegation code as RKS; no test yet. |
 | SCF | ROHF, ROKS, GHF, GKS, relativistic (DHF, X2C), solvent-wrapped SCF | **Implemented but untested** | cpu, cuda | strict | no | The adapter tries GPU4PySCF's conversion and runs PySCF if that fails; none of these classes is covered by tests. |
-| Coupled cluster | CCSD, CCSD(T), lambda, density matrices | **CPU fallback** | cpu | strict | no | No HyperQC kernel yet. In-VRAM canonical CCSD stops near 170-200 virtual orbitals on a 6 GB card; a tiled ladder contraction is the planned first step. |
+| Coupled cluster | Closed-shell CCSD and DF-CCSD energies and amplitudes (also the lambda equations) | **Partially accelerated** | cpu, cuda, hybrid, auto | strict, balanced, experimental_fast | no | The particle-particle ladder runs on the GPU (hyperqc.kernels.ccsd) while the CPU evaluates all other terms of the same iteration with PySCF's code. balanced: float32 increments from a float64 reference with sampled float64 verification. The ladder integrals must fit in VRAM (symmetric plan: about 215 virtuals in float32 / 180 in float64 on a 6 GB card; block plan beyond that for DF); otherwise PySCF runs with a warning. AO-direct and out-of-core-only cases fall back. device='cpu' is PySCF's implementation. |
+| Coupled cluster | (T) correction, CCSD density matrices | **CPU fallback** | cpu | strict | no | PySCF's CPU code, called through the HyperQC CCSD object; results validated against stock PySCF. |
+| Coupled cluster | UCCSD, GCCSD, complex RCCSD | **CPU fallback** | cpu | strict | no | No HyperQC kernel. |
 | Coupled cluster | EOM-CCSD (IP, EA, EE, SF) | **CPU fallback** | cpu | strict | no |  |
 | Excited states | TDHF, TDA, TDDFT | **CPU fallback** | cpu | strict | no | GPU4PySCF has TDDFT; delegation is not wired up. |
 | Multireference | CASCI, CASSCF, NEVPT2 | **CPU fallback** | cpu | strict | no |  |
@@ -49,6 +51,6 @@ A status describes what is implemented and tested in this repository. Anything n
 
 ## Summary
 
-Fully accelerated: 1, CPU fallback: 11, GPU4PySCF delegated: 3, Implemented but untested: 2 (method rows).
+Fully accelerated: 1, CPU fallback: 12, GPU4PySCF delegated: 3, Implemented but untested: 2, Partially accelerated: 1 (method rows).
 
 HyperQC does not accelerate all of PySCF. One correlated method has its own kernels; mean-field methods are delegated; everything else is PySCF.

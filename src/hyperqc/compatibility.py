@@ -91,12 +91,27 @@ _ENTRIES: list[dict[str, Any]] = [
      "notes": "The adapter tries GPU4PySCF's conversion and runs PySCF if that fails; "
               "none of these classes is covered by tests."},
     # ------------------------------------------------------------------ CC
-    {"id": "ccsd", "family": "Coupled cluster", "method": "CCSD, CCSD(T), lambda, density matrices",
-     "classes": ["pyscf.cc.ccsd.CCSD", "pyscf.cc.uccsd.UCCSD", "pyscf.cc.gccsd.GCCSD",
-                 "pyscf.cc.dfccsd.RCCSD"],
+    {"id": "rccsd", "family": "Coupled cluster",
+     "method": "Closed-shell CCSD and DF-CCSD energies and amplitudes (also the lambda equations)",
+     "classes": ["pyscf.cc.ccsd.CCSD", "pyscf.cc.dfccsd.RCCSD"],
+     "status": "partially_accelerated", "devices": ["cpu", "cuda", "hybrid", "auto"],
+     "precision": ["strict", "balanced", "experimental_fast"],
+     "notes": "The particle-particle ladder runs on the GPU (hyperqc.kernels.ccsd) while the CPU "
+              "evaluates all other terms of the same iteration with PySCF's code. balanced: "
+              "float32 increments from a float64 reference with sampled float64 verification. "
+              "The ladder integrals must fit in VRAM (symmetric plan: about 215 virtuals in "
+              "float32 / 180 in float64 on a 6 GB card; block plan beyond that for DF); otherwise "
+              "PySCF runs with a warning. AO-direct and out-of-core-only cases fall back. "
+              "device='cpu' is PySCF's implementation."},
+    {"id": "ccsd-t", "family": "Coupled cluster", "method": "(T) correction, CCSD density matrices",
+     "classes": [], "status": "cpu_fallback", "devices": ["cpu"], "precision": ["strict"],
+     "notes": "PySCF's CPU code, called through the HyperQC CCSD object; results validated "
+              "against stock PySCF."},
+    {"id": "ccsd-open-shell", "family": "Coupled cluster",
+     "method": "UCCSD, GCCSD, complex RCCSD",
+     "classes": ["pyscf.cc.uccsd.UCCSD", "pyscf.cc.gccsd.GCCSD", "pyscf.cc.rccsd.RCCSD"],
      "status": "cpu_fallback", "devices": ["cpu"], "precision": ["strict"],
-     "notes": "No HyperQC kernel yet. In-VRAM canonical CCSD stops near 170-200 virtual "
-              "orbitals on a 6 GB card; a tiled ladder contraction is the planned first step."},
+     "notes": "No HyperQC kernel."},
     {"id": "eom-cc", "family": "Coupled cluster", "method": "EOM-CCSD (IP, EA, EE, SF)",
      "classes": ["pyscf.cc.eom_rccsd.EOM", "pyscf.cc.eom_uccsd.EOM", "pyscf.cc.eom_gccsd.EOM"],
      "status": "cpu_fallback", "devices": ["cpu"], "precision": ["strict"], "notes": ""},
