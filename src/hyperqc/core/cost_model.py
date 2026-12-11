@@ -71,8 +71,14 @@ class CostModel:
     def _corr(self, kind: str, device: str, dtype: Any) -> float:
         return self._correction.get((kind, device, np.dtype(dtype).name), 1.0)
 
-    def gemm_rate(self, device: str, dtype: Any, m: float, k: float, n: float) -> float:
-        """GEMM throughput in FLOP/s for an ``m x k @ k x n`` product."""
+    def gemm_rate(self, device: str, dtype: Any, m: float, k: float, n: float,
+                  corrected: bool = True) -> float:
+        """GEMM throughput in FLOP/s for an ``m x k @ k x n`` product.
+
+        ``corrected=False`` returns the calibrated value without the factor
+        learned from this process' own timings: use it for decisions that
+        must not change from one call to the next.
+        """
         n_eff = max(1.0, (float(m) * float(k) * float(n)) ** (1.0 / 3.0))
         name = np.dtype(dtype).name
         if name.startswith("complex"):
@@ -80,7 +86,7 @@ class CostModel:
         g = self.cal.gemm_gflops(device, name, n_eff) if self.cal else None
         if g is None:
             g = _FALLBACK_GFLOPS.get((device, name), 10.0)
-        return g * 1e9 / self._corr("gemm", device, name)
+        return g * 1e9 / (self._corr("gemm", device, name) if corrected else 1.0)
 
     def gemm_time(self, device: str, dtype: Any, m: float, k: float, n: float) -> float:
         flops = 2.0 * m * k * n * (4.0 if np.dtype(dtype).kind == "c" else 1.0)

@@ -22,7 +22,7 @@ from ..core.profiler import get_profiler
 from ..errors import HyperQCFallbackWarning
 from ..hardware.topology import limit_blas_threads
 from ..kernels.integrals import OvLInfo, build_ovL, build_ovL_from_cderi
-from ..kernels.mp2 import rmp2_energy
+from ..kernels.mp2 import rmp2_energy, small_problem
 from ..memory.allocator import get_memory_manager
 from ..memory.tensor import TiledTensor
 
@@ -128,6 +128,19 @@ class DFRMP2(_dfmp2.DFRMP2):
             self._fallback("DF-MP2 integral transformation", reason)
             return super().ao2mo(mo_coeff, ovL, ovL_to_save)
         device = self.hyperqc_device or get_config().device
+        if device == "auto":
+            if with_df._cderi is None:
+                if with_df.auxmol is None:
+                    with_df.auxmol = _df.addons.make_auxmol(with_df.mol, with_df.auxbasis)
+                naux = int(with_df.auxmol.nao_nr())
+            else:
+                naux = int(with_df.get_naoaux())
+            small = small_problem(occ_coeff.shape[1], vir_coeff.shape[1], naux)
+            if small is not None:
+                # a scheduling decision, not a missing feature: no warning
+                get_profiler().record_decision("df-mp2", "pyscf", **small)
+                self.hyperqc_info = {"route": "pyscf", **small}
+                return super().ao2mo(mo_coeff, ovL, ovL_to_save)
         build_device = "auto" if device == "hybrid" else device
         with limit_blas_threads():
             if with_df._cderi is None:
@@ -157,7 +170,8 @@ class DFRMP2(_dfmp2.DFRMP2):
         with limit_blas_threads():
             res = rmp2_energy(eris.B, occ_energy, vir_energy, device=self.hyperqc_device,
                               precision=self.hyperqc_precision, with_t2=with_t2)
-        self.hyperqc_info = {"integrals": eris.info.as_dict(), "pairs": res.info}
+        self.hyperqc_info = {"route": "hyperqc", "integrals": eris.info.as_dict(),
+                             "pairs": res.info}
         emp2 = lib.tag_array(res.e_ss + res.e_os, e_corr_ss=res.e_ss, e_corr_os=res.e_os)
         if with_t2:
             self.t1 = np.zeros((nocc, nvir))

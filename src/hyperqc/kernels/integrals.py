@@ -28,7 +28,7 @@ from __future__ import annotations
 import time
 import warnings
 from dataclasses import dataclass, field
-from typing import Any, Callable, Sequence
+from typing import Any, Callable, Optional, Sequence
 
 import numpy as np
 import scipy.linalg as sla
@@ -107,6 +107,7 @@ class OvLInfo:
     t_transform: float = 0.0        # wall time of the block loop
     t_fit: float = 0.0
     t_total: float = 0.0
+    fit_mode: str = "none"          # "streamed" (inside the block loop) | "tiled" | "none"
     stream: dict[str, Any] = field(default_factory=dict)
 
     def as_dict(self) -> dict[str, Any]:
@@ -149,13 +150,60 @@ def _block_limit(cuda: Any, nao: int, nocc: int, nvir: int) -> tuple[Any, int]:
     return None, max(1, min(max_p, 512))
 
 
+def _accumulate_fit(cp: Any, blk: Any, wt: Any, f0: int, f1: int, c0: int, out: Any) -> None:
+    """``out[:, c0:] += blk @ wt[f0:f1, c0:]`` on the device, without temporaries.
+
+    ``blk`` is ``(rows, f1 - f0)``, ``wt`` is ``W^T`` as ``(naux_raw, naux)``
+    and ``out`` is ``(rows, naux)``; all three are C-contiguous float64.  The
+    column window is what makes this half as expensive as a full product when
+    ``W`` is triangular (fitting function ``P`` only reaches columns ``>= P``),
+    but a column window of a C-ordered array is not something
+    ``cupy.cublas.gemm`` accepts, so cuBLAS is called directly on the
+    transposed (column-major) picture:  ``out^T[c0:, :] += wt^T[c0:, f0:f1] @ blk^T``.
+    """
+    from cupy.cuda import device as _device
+    from cupy_backends.cuda.libs import cublas as _cublas
+
+    rows, n_p = blk.shape
+    n_raw, naux = wt.shape
+    m = naux - c0
+    if m <= 0 or n_p == 0 or rows == 0:
+        return
+    if not (blk.flags.c_contiguous and wt.flags.c_contiguous and out.flags.c_contiguous):
+        raise ValueError("_accumulate_fit needs C-contiguous operands")
+    if blk.dtype != np.float64 or wt.dtype != np.float64 or out.dtype != np.float64:
+        raise TypeError("_accumulate_fit is float64 only")
+    if n_p != f1 - f0 or out.shape != (rows, naux) or not 0 <= f0 <= f1 <= n_raw:
+        raise ValueError("_accumulate_fit: inconsistent shapes")
+    one = np.array(1.0, dtype=np.float64)
+    handle = _device.get_cublas_handle()
+    mode = _cublas.getPointerMode(handle)
+    _cublas.setPointerMode(handle, _cublas.CUBLAS_POINTER_MODE_HOST)
+    try:
+        _cublas.dgemm(handle, _cublas.CUBLAS_OP_N, _cublas.CUBLAS_OP_N, m, rows, n_p,
+                      one.ctypes.data,
+                      wt.data.ptr + (f0 * naux + c0) * 8, naux,
+                      blk.data.ptr, n_p,
+                      one.ctypes.data,
+                      out.data.ptr + c0 * 8, naux)
+    finally:
+        _cublas.setPointerMode(handle, mode)
+
+
 def _transform_blocks(cols: Sequence[tuple[int, int]], shape_of: Callable[[int], tuple[int, int]],
                       fill: Callable[[int, np.ndarray], None], occ_coeff: np.ndarray,
-                      vir_coeff: np.ndarray, work: TiledTensor, cuda: Any, info: OvLInfo) -> None:
+                      vir_coeff: np.ndarray, work: TiledTensor, cuda: Any, info: OvLInfo,
+                      fit: Optional[tuple[np.ndarray, bool]] = None) -> None:
     """Transform packed AO blocks ``(P_blk, npair)`` into ``work[:, :, f0:f1]``.
 
     ``fill(k, buf)`` writes block ``k`` into a host buffer; ``cols[k]`` is the
     range of fitting functions it covers.
+
+    With ``fit=(W, triangular)`` (GPU transform into a VRAM-resident tensor
+    only) the metric is applied inside the loop: ``work`` then has the fitted
+    width and every transformed block is folded into it at once,
+    ``B += (ia|P_blk) W[:, P_blk]^T``.  The fit therefore overlaps with the
+    integral generation instead of waiting for the last block.
     """
     from pyscf.ao2mo import _ao2mo
 
@@ -169,6 +217,15 @@ def _transform_blocks(cols: Sequence[tuple[int, int]], shape_of: Callable[[int],
         c_occ = to_device(occ_coeff)
         c_vir = to_device(vir_coeff)
         gather = _tril_gather_index(cp, nao)
+        wt_dev = out2d = None
+        triangular = False
+        if fit is not None:
+            if work.home != "vram":
+                raise ValueError("the streamed fit needs a VRAM-resident target")
+            w, triangular = fit
+            wt_dev = cuda.guard(lambda: to_device(np.ascontiguousarray(w.T)), "ovL fit")
+            work._dev.fill(0.0)
+            out2d = work._dev.reshape(nocc * nvir, w.shape[0])
         streamer = BlockStreamer(len(cols), shape_of, fill, dtype=np.float64, name="ovL")
         for k, packed in streamer:
             f0, f1 = cols[k]
@@ -183,11 +240,19 @@ def _transform_blocks(cols: Sequence[tuple[int, int]], shape_of: Callable[[int],
                     blk = cp.matmul(half.reshape(nocc * n_p, nao), c_vir)        # (i*P, a)
                     return blk.reshape(nocc, n_p, nvir).transpose(0, 2, 1)       # (i, a, P)
                 blk = cuda.guard(_transform, "ovL transform")
-                if work.home == "vram":
+                if wt_dev is not None:
+                    pass                                 # folded into B below
+                elif work.home == "vram":
                     work._dev[:, :, f0:f1] = blk
                 else:
                     work._host[:, :, f0:f1] = to_host(cp.ascontiguousarray(blk))
-                del blk
+            if wt_dev is not None:
+                with prof.region("ovL:fit", device="gpu"):
+                    def _fit() -> None:
+                        flat = cp.ascontiguousarray(blk).reshape(nocc * nvir, n_p)
+                        _accumulate_fit(cp, flat, wt_dev, f0, f1, f0 if triangular else 0, out2d)
+                    cuda.guard(_fit, "ovL fit")
+            del blk
         st = streamer.stats
         info.stream = {"pinned": st.pinned, "bottleneck": st.bottleneck, "blocks": st.blocks,
                        "produce_s": st.produce_s, "upload_s": st.upload_s,
@@ -218,9 +283,18 @@ def _transform_blocks(cols: Sequence[tuple[int, int]], shape_of: Callable[[int],
 
 def _run_transform(make_source: Callable[[int], tuple[list, Callable, Callable]],
                    occ_coeff: np.ndarray, vir_coeff: np.ndarray, naux_raw: int,
-                   device: str, home: str, name: str, info: OvLInfo) -> tuple[TiledTensor, Any]:
-    """Allocate the raw tensor and run the block loop, with a CPU retry if the
-    GPU runs out of memory part-way."""
+                   device: str, home: str, name: str, info: OvLInfo,
+                   fit: Optional[tuple[np.ndarray, bool]] = None) -> tuple[TiledTensor, Any]:
+    """Allocate the target tensor and run the block loop, with a CPU retry if
+    the GPU runs out of memory part-way.
+
+    ``fit=(W, triangular)`` asks for the metric to be applied inside the loop
+    (see :func:`_transform_blocks`); that happens when the tensor lives in
+    VRAM and ``tuning['ovl_streamed_fit']`` is not switched off.
+    ``info.fit_mode`` tells the caller whether it did.
+    """
+    from ..config import get_config
+
     prof = get_profiler()
     mgr = get_memory_manager()
     nao, nocc = occ_coeff.shape
@@ -234,22 +308,39 @@ def _run_transform(make_source: Callable[[int], tuple[list, Callable, Callable]]
             home = "vram"
         else:
             home = mgr.choose_tier(raw_bytes, prefer=("ram", "disk"))
-    work = TiledTensor((nocc, nvir, naux_raw), np.float64,
-                       tile_rows=_tile_rows(nocc, nvir, naux_raw), home=home, name=f"{name}-raw")
-    info.home = home
-    t0 = time.perf_counter()
     cuda, max_p = _block_limit(cuda, nao, nocc, nvir)
+    streamed = (fit is not None and cuda is not None and home == "vram"
+                and bool(get_config().tuning.get("ovl_streamed_fit", True)))
+    width = fit[0].shape[0] if streamed else naux_raw
+    work = TiledTensor((nocc, nvir, width), np.float64,
+                       tile_rows=_tile_rows(nocc, nvir, width), home=home,
+                       name=name if streamed else f"{name}-raw")
+    info.home = home
+    info.fit_mode = "streamed" if streamed else "none"
+    t0 = time.perf_counter()
     try:
         cols, shape_of, fill = make_source(max_p)
         info.n_blocks = len(cols)
-        _transform_blocks(cols, shape_of, fill, occ_coeff, vir_coeff, work, cuda, info)
+        _transform_blocks(cols, shape_of, fill, occ_coeff, vir_coeff, work, cuda, info,
+                          fit=fit if streamed else None)
     except HyperQCMemoryError as exc:
         if cuda is None:
             raise
         prof.record_fallback("ovL transform", f"GPU out of memory ({exc})", "cpu")
         warnings.warn("HyperQC: the GPU ran out of memory during the integral transformation; "
                       "repeating it on the CPU.", HyperQCFallbackWarning, stacklevel=3)
-        mgr.release_cached_device_memory()
+        if streamed:
+            # the half-accumulated fit is useless: start again from raw integrals
+            work.close()
+            mgr.release_cached_device_memory()
+            work = TiledTensor((nocc, nvir, naux_raw), np.float64,
+                               tile_rows=_tile_rows(nocc, nvir, naux_raw),
+                               home=mgr.choose_tier(raw_bytes, prefer=("ram", "disk")),
+                               name=f"{name}-raw")
+            info.home = work.home
+            info.fit_mode = "none"
+        else:
+            mgr.release_cached_device_memory()
         cuda = None
         _none, max_p = _block_limit(None, nao, nocc, nvir)
         cols, shape_of, fill = make_source(max_p)
@@ -315,18 +406,28 @@ def build_ovL(mol: Any, auxmol: Any, occ_coeff: np.ndarray, vir_coeff: np.ndarra
         return cols, shape_of, fill
 
     work, cuda = _run_transform(make_source, occ_coeff, vir_coeff, naux_raw, device, home,
-                                name, info)
+                                name, info, fit=(w, info.metric_algorithm == "cd"))
     info.t_integrals = t_ints[0]
 
     t0 = time.perf_counter()
-    result = _apply_metric(work, w, np.dtype(out_dtype), name, cuda)
-    info.t_fit = time.perf_counter() - t0
+    if info.fit_mode == "streamed":
+        # the fit ran (asynchronously) inside the block loop and is part of
+        # t_transform; only the type conversion, if any, is left
+        result = _retype(work, np.dtype(out_dtype), name)
+        if cuda is not None:
+            cuda.synchronize()
+        info.t_fit = time.perf_counter() - t0
+    else:
+        result = _apply_metric(work, w, np.dtype(out_dtype), name, cuda)
+        info.fit_mode = "tiled"
+        info.t_fit = time.perf_counter() - t0
     info.home = result.home
     info.t_total = time.perf_counter() - t_begin
     prof.record_decision("ovL", info.transform_device, source="direct", home=result.home,
                          naux=info.naux, n_blocks=info.n_blocks, t_metric=info.t_metric,
                          t_integrals=info.t_integrals, t_transform=info.t_transform,
-                         t_fit=info.t_fit, stream_bottleneck=info.stream.get("bottleneck"))
+                         t_fit=info.t_fit, fit_mode=info.fit_mode,
+                         stream_bottleneck=info.stream.get("bottleneck"))
     return result, info
 
 
@@ -368,21 +469,30 @@ def build_ovL_from_cderi(with_df: Any, occ_coeff: np.ndarray, vir_coeff: np.ndar
 
     work, _cuda = _run_transform(make_source, occ_coeff, vir_coeff, naux, device, home, name, info)
     info.t_integrals = t_read[0]
-    result = work
-    out_dtype = np.dtype(out_dtype)
-    if out_dtype != np.float64:
-        result = TiledTensor(work.shape, out_dtype, tile_rows=work.tile_rows, home=work.home,
-                             name=name)
-        for _t, lo, hi in work.tiles():
-            src = work.device(lo, hi, cache=False) if work.home == "vram" else work.host(lo, hi)
-            result.write(lo, hi, src.astype(out_dtype))
-        work.close()
+    result = _retype(work, np.dtype(out_dtype), name)
     info.home = result.home
     info.t_total = time.perf_counter() - t_begin
     prof.record_decision("ovL", info.transform_device, source="cderi", home=result.home, naux=naux,
                          n_blocks=info.n_blocks, t_transform=info.t_transform,
                          stream_bottleneck=info.stream.get("bottleneck"))
     return result, info
+
+
+def _retype(work: TiledTensor, out_dtype: np.dtype, name: str) -> TiledTensor:
+    """Return ``work`` stored as ``out_dtype`` (tile by tile; ``work`` is released)."""
+    if out_dtype == work.dtype:
+        return work
+    mgr = get_memory_manager()
+    home = work.home
+    nbytes = int(np.prod(work.shape, dtype=np.int64)) * out_dtype.itemsize
+    if home == "vram" and not mgr.can_reserve("vram", nbytes):
+        home = mgr.choose_tier(nbytes, prefer=("ram", "disk"))
+    result = TiledTensor(work.shape, out_dtype, tile_rows=work.tile_rows, home=home, name=name)
+    for _t, lo, hi in work.tiles():
+        src = work.device(lo, hi, cache=False) if work.home == "vram" else work.host(lo, hi)
+        result.write(lo, hi, src.astype(out_dtype))
+    work.close()
+    return result
 
 
 def _apply_metric(work: TiledTensor, w: np.ndarray, out_dtype: np.dtype, name: str,

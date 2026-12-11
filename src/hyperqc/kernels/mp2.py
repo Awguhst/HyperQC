@@ -56,7 +56,7 @@ from ..memory.tensor import TiledTensor
 from ..memory.transfers import to_device, to_host
 from ..precision.policies import PrecisionPolicy, get_policy
 
-__all__ = ["MP2Result", "rmp2_energy", "plan_pair_blocks"]
+__all__ = ["MP2Result", "rmp2_energy", "plan_pair_blocks", "small_problem"]
 
 _MIB = 2**20
 
@@ -306,6 +306,34 @@ def _verify_reduced(b: TiledTensor, eo: np.ndarray, ev: np.ndarray, pair_d: np.n
             "max_rel_err_direct": rel_d, "max_rel_err_exchange": rel_x,
             "error_bound_os": bound_os, "error_bound_ss": bound_ss,
             "error_bound_total": bound_os + bound_ss, "seconds": time.perf_counter() - t0}
+
+
+def small_problem(nocc: int, nvir: int, naux: int) -> Optional[dict[str, Any]]:
+    """Decide whether a DF-MP2 job is too small for the heterogeneous path.
+
+    The streamed integral pipeline, device selection and partitioning cost a
+    roughly constant 0.05-0.1 s per calculation on the reference machine
+    (thread start-up, CUDA launches, memory queries).  PySCF's plain loop has
+    no such cost, so below a certain size it simply is the faster
+    implementation and ``device="auto"`` should use it.  Size is measured as
+    the time the pair GEMMs would take at the calibrated CPU rate ("ideal pair
+    seconds"); the threshold ``tuning['mp2_upstream_below_s']`` (default
+    0.02 s, about 1.5e9 FLOP here) is where the two implementations were
+    measured to break even, see BENCHMARK_RESULTS.md.
+
+    Returns ``None`` for a job that should be accelerated, otherwise the
+    details of the decision.
+    """
+    limit = float(get_config().tuning.get("mp2_upstream_below_s", 0.02))
+    if limit <= 0.0:
+        return None
+    flops = float(nocc) * (nocc + 1) * nvir * nvir * naux      # 2 * pairs(j<=i) * nvir^2 * naux
+    rate = get_cost_model().gemm_rate("cpu", np.float64, 2048, 2048, 2048, corrected=False)
+    ideal = flops / max(rate, 1.0)
+    if ideal >= limit:
+        return None
+    return {"reason": "small problem: fixed cost of the heterogeneous path exceeds the gain",
+            "ideal_pair_seconds": ideal, "threshold_seconds": limit, "pair_flops": flops}
 
 
 def rmp2_energy(b: TiledTensor, e_occ: np.ndarray, e_vir: np.ndarray, *,

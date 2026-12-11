@@ -15,6 +15,7 @@ budget derived from one number: ``Capabilities.cpu_threads``.
 from __future__ import annotations
 
 import contextlib
+import sys
 import threading
 from dataclasses import dataclass
 from typing import Iterator, Optional
@@ -27,12 +28,24 @@ __all__ = ["ThreadBudget", "thread_budget", "limit_threads", "blas_thread_state"
            "pyscf_blas_kernel_warning"]
 
 _controller_lock = threading.Lock()
+_controller_cache: tuple[int, Optional[ThreadpoolController]] = (-1, None)
 
 
 def _controller() -> ThreadpoolController:
-    # A fresh controller is cheap and picks up libraries loaded after import
-    # (PySCF's libgomp appears only once pyscf.lib has been imported).
-    return ThreadpoolController()
+    """The controller for every BLAS/OpenMP pool loaded so far.
+
+    Building one scans the process' shared libraries (about 6 ms here, which
+    is most of a small calculation), so it is kept until further modules have
+    been imported: PySCF's libgomp appears only with ``pyscf.lib``, SciPy's
+    OpenBLAS only with ``scipy.linalg``.
+    """
+    global _controller_cache
+    key = len(sys.modules)
+    cached_key, ctl = _controller_cache
+    if ctl is None or cached_key != key:
+        ctl = ThreadpoolController()
+        _controller_cache = (key, ctl)
+    return ctl
 
 
 @dataclass(frozen=True)

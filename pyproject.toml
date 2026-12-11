@@ -68,6 +68,7 @@ markers = [
     "gpu: requires a working CUDA device with CuPy",
     "gpu4pyscf: requires GPU4PySCF",
     "slow: takes more than ~30 s on the reference laptop",
+    "small_route: exercises the hand-over of small problems to stock PySCF",
 ]
 filterwarnings = [
     "ignore::DeprecationWarning:pyscf.*",

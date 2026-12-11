@@ -12,6 +12,15 @@ from hyperqc.kernels.mp2 import plan_pair_blocks
 GPU_DEVICES = ["cuda", "hybrid", "auto"]
 
 
+@pytest.fixture(autouse=True)
+def _always_accelerate(request, monkeypatch):
+    """The test molecules are tiny.  ``device="auto"`` would rightly hand them
+    to PySCF (see ``small_problem``), which would leave the accelerated code
+    untested; the tests of that routing opt out with ``small_route``."""
+    if "small_route" not in request.keywords:
+        monkeypatch.setattr("hyperqc.adapters.mp.small_problem", lambda *args: None)
+
+
 @pytest.fixture(scope="module")
 def dimer_ref(water_dimer):
     """Conventional RHF + PySCF DF-MP2 (integral-direct, mp2fit basis)."""
@@ -342,3 +351,52 @@ def test_to_pyscf_round_trip(dimer_ref):
         warnings.simplefilter("error")
         plain.kernel(with_t2=False)
     _check(plain, ref)
+
+
+# ------------------------------------------------------------ small problems
+@pytest.mark.small_route
+def test_auto_hands_small_problems_to_pyscf(dimer_ref):
+    from pyscf.mp import dfmp2
+
+    mf, ref = dimer_ref
+    hyperqc.reset_profile()
+    pt = hyperqc.accelerate(dfmp2.DFMP2(mf), device="auto")
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")            # a scheduling decision: no warning
+        pt.kernel(with_t2=False)
+    _check(pt, ref)
+    info = pt.hyperqc_info
+    assert info["route"] == "pyscf"
+    assert info["ideal_pair_seconds"] < info["threshold_seconds"]
+    report = hyperqc.performance_report(fmt="dict")
+    assert any(d["op"] == "df-mp2" and d["choice"] == "pyscf" for d in report["decisions"])
+
+
+@pytest.mark.small_route
+@pytest.mark.parametrize("device", ["cpu", pytest.param("cuda", marks=pytest.mark.gpu)])
+def test_explicit_device_is_honoured_for_small_problems(dimer_ref, device):
+    from pyscf.mp import dfmp2
+
+    mf, ref = dimer_ref
+    pt = hyperqc.accelerate(dfmp2.DFMP2(mf), device=device)
+    pt.kernel(with_t2=False)
+    _check(pt, ref)
+    assert pt.hyperqc_info["route"] == "hyperqc"
+    assert pt.hyperqc_info["pairs"]["device"] == device
+
+
+@pytest.mark.small_route
+def test_small_problem_threshold_is_configurable(dimer_ref):
+    from pyscf.mp import dfmp2
+
+    from hyperqc.kernels.mp2 import small_problem
+
+    assert small_problem(5, 20, 100) is not None
+    assert small_problem(60, 600, 2000) is None                   # seconds of GEMM
+    mf, ref = dimer_ref
+    hyperqc.configure(tuning={"mp2_upstream_below_s": 0.0})        # switched off
+    assert small_problem(5, 20, 100) is None
+    pt = hyperqc.accelerate(dfmp2.DFMP2(mf), device="auto")
+    pt.kernel(with_t2=False)
+    _check(pt, ref)
+    assert pt.hyperqc_info["route"] == "hyperqc"

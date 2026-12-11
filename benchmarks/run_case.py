@@ -87,6 +87,21 @@ def _versions() -> dict[str, Any]:
     return out
 
 
+def _git_commit() -> Optional[str]:
+    """Commit the working tree is based on (read from .git; no git executable needed)."""
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    try:
+        with open(os.path.join(root, ".git", "HEAD"), encoding="utf-8") as fh:
+            head = fh.read().strip()
+        if head.startswith("ref:"):
+            with open(os.path.join(root, ".git", *head[4:].strip().split("/")),
+                      encoding="utf-8") as fh:
+                head = fh.read().strip()
+        return head[:12]
+    except OSError:
+        return None
+
+
 def build_case(args: argparse.Namespace) -> tuple[Callable[[], dict[str, Any]], dict[str, Any]]:
     """Return ``(run_once, meta)``; ``run_once`` performs one timed execution."""
     import numpy as np
@@ -176,8 +191,11 @@ def build_case(args: argparse.Namespace) -> tuple[Callable[[], dict[str, Any]], 
         raise SystemExit("reference SCF did not converge")
     mf.with_df._cderi = None        # free the JK tensor: the MP2 step must not benefit from it
     gmf = None
+    e_ref = float(mf.e_tot)
     if engine.startswith("gpu4pyscf"):
         gmf = mf.to_gpu()
+        meta["notes"] = ["GPU4PySCF: get_e_hf() replaced by the reference SCF energy so that "
+                         "its kernel() does not re-evaluate Hartree-Fock inside the timed region"]
 
     def run_once() -> dict[str, Any]:
         extra: dict[str, Any] = {}
@@ -192,6 +210,12 @@ def build_case(args: argparse.Namespace) -> tuple[Callable[[], dict[str, Any]], 
             pt = gdfmp2.DFMP2(gmf, frozen=frozen, auxbasis=ri)
             if engine.endswith("fp32"):
                 pt.fp_type = "FP32"
+            # GPU4PySCF's kernel() re-evaluates the Hartree-Fock energy, which
+            # here means rebuilding the JK fitting tensor that was dropped
+            # above (seconds).  PySCF and HyperQC reuse the converged SCF
+            # energy, so GPU4PySCF is given the same shortcut: only the
+            # correlation step is timed for every engine.
+            pt.get_e_hf = lambda *a, **k: e_ref
             pt.kernel()
             _gpu_sync()
         else:
@@ -222,17 +246,23 @@ def main(argv: Optional[list[str]] = None) -> int:
     ap.add_argument("--vram-limit-gb", type=float, default=None)
     ap.add_argument("--ram-limit-gb", type=float, default=None)
     ap.add_argument("--label", default=None, help="free-form tag stored with the record")
+    ap.add_argument("--variant", default=None,
+                    help="name of the environment variant this process was started in "
+                         "(set by run_suite.py; stored with the record)")
     ap.add_argument("--out", default=None)
     args = ap.parse_args(argv)
 
     record: dict[str, Any] = {
         "case": {"system": args.system, "basis": args.basis, "method": args.method,
                  "engine": args.engine, "frozen_core": args.frozen_core, "label": args.label,
+                 "variant": args.variant, "xc": args.xc if args.method == "df-rks" else None,
                  "vram_limit_gb": args.vram_limit_gb, "ram_limit_gb": args.ram_limit_gb},
         "env": {"OPENBLAS_CORETYPE": os.environ.get("OPENBLAS_CORETYPE"),
                 "OMP_NUM_THREADS": os.environ.get("OMP_NUM_THREADS"),
                 "HYPERQC_STOCK_BLAS": os.environ.get("HYPERQC_STOCK_BLAS")},
         "started": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
+        # other activity on the machine is the main source of timing noise
+        "loadavg_start": list(os.getloadavg()) if hasattr(os, "getloadavg") else None,
     }
     status = 0
     try:
@@ -243,6 +273,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         record["mol"] = meta
         record["setup_s"] = time.perf_counter() - t_setup
         record["versions"] = _versions()
+        record["versions"]["hyperqc_git_commit"] = _git_commit()
         runs = []
         mon = ResourceMonitor(interval_s=0.1).start()
         try:

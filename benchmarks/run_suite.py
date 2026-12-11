@@ -1,0 +1,218 @@
+"""Run a named benchmark suite: one fresh process per case, strictly sequential.
+
+    python benchmarks/run_suite.py --list
+    python benchmarks/run_suite.py --suite mp2 --out reports/raw/mp2
+    python benchmarks/run_suite.py --suite mp2 --only 'anthracene.*hyperqc' --repeats 5
+    python benchmarks/report.py reports/raw/mp2 --name mp2
+
+Every case is executed by ``run_case.py`` in its own interpreter so that the
+engines cannot influence each other, and the cases run one after another so
+that they do not compete for the machine.  A case that fails or times out is
+recorded as such and the suite continues.  ``--resume`` skips cases that
+already have a successful record.
+
+Engine names may carry an environment variant, ``engine@variant``:
+
+``@stock``   the BLAS kernel selection is left to the library (no
+             ``OPENBLAS_CORETYPE``): what a plain ``pip install pyscf`` gives.
+(no suffix)  the environment the suite itself was started in; under
+             ``scripts/wsl_run.sh`` that means ``OPENBLAS_CORETYPE=Haswell`` on
+             AVX2 CPUs that PySCF's bundled OpenBLAS does not recognise.
+
+The suites are sized for a 6 GB GPU and ~8 GB of host RAM.
+"""
+from __future__ import annotations
+
+import argparse
+import dataclasses
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+from typing import Any, Optional
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+
+MP2_ENGINES = ("pyscf@stock", "pyscf", "gpu4pyscf", "gpu4pyscf-fp32", "hyperqc-cpu",
+               "hyperqc-cuda", "hyperqc-hybrid", "hyperqc-auto", "hyperqc-balanced")
+SCF_ENGINES = ("pyscf@stock", "pyscf", "gpu4pyscf", "hyperqc-auto")
+
+
+@dataclasses.dataclass(frozen=True)
+class Case:
+    system: str
+    basis: str
+    method: str
+    engine: str                    # may carry "@variant"
+    frozen_core: bool = False
+    xc: Optional[str] = None
+    vram_limit_gb: Optional[float] = None
+    ram_limit_gb: Optional[float] = None
+    tag: str = ""                  # distinguishes otherwise identical cases (resource limits)
+
+    @property
+    def ident(self) -> str:
+        parts = [self.system, self.basis, self.method, self.engine.replace("@", "-")]
+        if self.xc:
+            parts.insert(3, self.xc)
+        if self.tag:
+            parts.append(self.tag)
+        return re.sub(r"[^A-Za-z0-9_.+-]", "_", "__".join(parts))
+
+
+def _mp2(systems: list[tuple[str, str]], engines: tuple[str, ...] = MP2_ENGINES) -> list[Case]:
+    return [Case(s, b, "df-mp2", e, frozen_core=True) for s, b in systems for e in engines]
+
+
+def _scf(systems: list[tuple[str, str]], method: str, xc: Optional[str] = None,
+         engines: tuple[str, ...] = SCF_ENGINES) -> list[Case]:
+    return [Case(s, b, method, e, xc=xc) for s, b in systems for e in engines]
+
+
+SUITES: dict[str, tuple[str, list[Case]]] = {
+    "smoke": ("two tiny cases per method, to check the tooling",
+              _mp2([("water", "cc-pvdz")], ("pyscf", "hyperqc-auto"))
+              + _scf([("water", "def2-svp")], "df-rhf", engines=("pyscf", "hyperqc-auto"))),
+    "mp2": ("frozen-core DF-MP2 energy on a converged DF-RHF reference, small to medium systems",
+            _mp2([("water10", "cc-pvdz"), ("benzene", "cc-pvtz"), ("anthracene", "cc-pvdz"),
+                  ("naphthalene", "cc-pvtz"), ("vitamin_c", "cc-pvtz"), ("alkane8", "cc-pvtz"),
+                  ("coronene", "cc-pvdz"), ("anthracene", "cc-pvtz")])),
+    "mp2-large": ("frozen-core DF-MP2, the largest systems this machine holds",
+                  _mp2([("tetracene", "cc-pvtz"), ("water32", "cc-pvdz")],
+                       ("pyscf", "gpu4pyscf", "gpu4pyscf-fp32", "hyperqc-auto",
+                        "hyperqc-balanced"))),
+    "mp2-memory": ("DF-MP2 with artificially small VRAM / RAM budgets (tiled and out-of-core "
+                   "execution) against the unconstrained run",
+                   [Case("anthracene", "cc-pvtz", "df-mp2", "hyperqc-auto", frozen_core=True),
+                    Case("anthracene", "cc-pvtz", "df-mp2", "hyperqc-auto", frozen_core=True,
+                         vram_limit_gb=0.5, tag="vram0.5"),
+                    Case("anthracene", "cc-pvtz", "df-mp2", "hyperqc-auto", frozen_core=True,
+                         vram_limit_gb=0.25, tag="vram0.25"),
+                    Case("anthracene", "cc-pvtz", "df-mp2", "hyperqc-auto", frozen_core=True,
+                         vram_limit_gb=0.25, ram_limit_gb=0.25, tag="vram0.25-ram0.25"),
+                    Case("anthracene", "cc-pvtz", "df-mp2", "hyperqc-cpu", frozen_core=True,
+                         ram_limit_gb=0.25, tag="ram0.25")]),
+    "scf": ("density-fitted RHF and RKS/B3LYP from scratch (HyperQC delegates to GPU4PySCF "
+            "above a measured size and otherwise runs PySCF)",
+            _scf([("water", "def2-tzvpp"), ("water5", "def2-svp"), ("benzene", "def2-tzvpp"),
+                  ("water10", "def2-tzvpp"), ("vitamin_c", "def2-tzvpp"),
+                  ("anthracene", "def2-tzvpp")], "df-rhf")
+            + _scf([("water", "def2-tzvpp"), ("water5", "def2-svp"), ("benzene", "def2-tzvpp"),
+                    ("water10", "def2-tzvpp"), ("vitamin_c", "def2-tzvpp")], "df-rks", xc="b3lyp")),
+}
+
+
+def _command(case: Case, out: str, repeats: int, max_memory_mb: int, suite: str) -> list[str]:
+    engine, _, variant = case.engine.partition("@")
+    cmd = [sys.executable, os.path.join(HERE, "run_case.py"), "--system", case.system,
+           "--basis", case.basis, "--method", case.method, "--engine", engine,
+           "--repeats", str(repeats), "--max-memory-mb", str(max_memory_mb),
+           "--label", suite, "--out", out]
+    if variant:
+        cmd += ["--variant", variant]
+    if case.frozen_core:
+        cmd.append("--frozen-core")
+    if case.xc:
+        cmd += ["--xc", case.xc]
+    if case.vram_limit_gb:
+        cmd += ["--vram-limit-gb", str(case.vram_limit_gb)]
+    if case.ram_limit_gb:
+        cmd += ["--ram-limit-gb", str(case.ram_limit_gb)]
+    return cmd
+
+
+def _environment(case: Case) -> dict[str, str]:
+    env = dict(os.environ)
+    variant = case.engine.partition("@")[2]
+    if variant == "stock":
+        env.pop("OPENBLAS_CORETYPE", None)
+        env["HYPERQC_STOCK_BLAS"] = "1"
+    elif variant:
+        raise SystemExit(f"unknown environment variant {variant!r} in {case.engine!r}")
+    return env
+
+
+def _already_done(path: str) -> bool:
+    try:
+        with open(path, encoding="utf-8") as fh:
+            rec = json.load(fh)
+    except (OSError, ValueError):
+        return False
+    return "error" not in rec and bool(rec.get("runs"))
+
+
+def main(argv: Optional[list[str]] = None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("--suite", default=None)
+    ap.add_argument("--list", action="store_true", help="print the suites and their cases")
+    ap.add_argument("--only", default=None, help="regular expression on the case identifier")
+    ap.add_argument("--repeats", type=int, default=3, help="warm repetitions per case")
+    ap.add_argument("--max-memory-mb", type=int, default=3000, help="PySCF max_memory")
+    ap.add_argument("--timeout", type=float, default=2400.0, help="seconds per case")
+    ap.add_argument("--pause", type=float, default=3.0, help="idle seconds between cases")
+    ap.add_argument("--out", default=None, help="directory for the per-case JSON records")
+    ap.add_argument("--resume", action="store_true")
+    args = ap.parse_args(argv)
+
+    if args.list or not args.suite:
+        for name, (text, cases) in SUITES.items():
+            print(f"{name}: {text} ({len(cases)} cases)")
+            if args.list and args.suite in (None, name):
+                for c in cases:
+                    print("   ", c.ident)
+        return 0
+    if args.suite not in SUITES:
+        raise SystemExit(f"unknown suite {args.suite!r}; available: {', '.join(SUITES)}")
+    cases = SUITES[args.suite][1]
+    if args.only:
+        rx = re.compile(args.only)
+        cases = [c for c in cases if rx.search(c.ident)]
+    out_dir = args.out or os.path.join(os.path.dirname(HERE), "reports", "raw", args.suite)
+    os.makedirs(out_dir, exist_ok=True)
+
+    log: list[dict[str, Any]] = []
+    t_suite = time.time()
+    for n, case in enumerate(cases, 1):
+        out = os.path.join(out_dir, case.ident + ".json")
+        head = f"[{n}/{len(cases)}] {case.ident}"
+        if args.resume and _already_done(out):
+            print(head, "-- done already", flush=True)
+            continue
+        print(head, flush=True)
+        t0 = time.time()
+        entry: dict[str, Any] = {"case": case.ident, "status": "ok"}
+        try:
+            proc = subprocess.run(_command(case, out, args.repeats, args.max_memory_mb, args.suite),
+                                  env=_environment(case), timeout=args.timeout,
+                                  stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+            for line in proc.stdout.splitlines():
+                if line.startswith("["):
+                    print("   ", line, flush=True)
+            if proc.returncode != 0:
+                entry["status"] = f"exit {proc.returncode}"
+                entry["stderr_tail"] = proc.stderr[-2000:]
+                print("    FAILED:", proc.stderr.strip().splitlines()[-1:] or proc.returncode,
+                      flush=True)
+        except subprocess.TimeoutExpired:
+            entry["status"] = "timeout"
+            with open(out, "w", encoding="utf-8") as fh:
+                json.dump({"case": dataclasses.asdict(case),
+                           "error": f"timeout after {args.timeout:.0f} s"}, fh, indent=1)
+            print("    TIMEOUT", flush=True)
+        entry["seconds"] = time.time() - t0
+        log.append(entry)
+        time.sleep(max(0.0, args.pause))
+    summary = {"suite": args.suite, "description": SUITES[args.suite][0],
+               "started": time.strftime("%Y-%m-%dT%H:%M:%S%z", time.localtime(t_suite)),
+               "seconds": time.time() - t_suite, "repeats": args.repeats, "cases": log}
+    with open(os.path.join(out_dir, "_suite.json"), "w", encoding="utf-8") as fh:
+        json.dump(summary, fh, indent=1)
+    failed = [e for e in log if e["status"] != "ok"]
+    print(f"{len(log) - len(failed)} ok, {len(failed)} failed, {time.time() - t_suite:.0f} s")
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
