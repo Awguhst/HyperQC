@@ -6,6 +6,7 @@ returns ``None`` and callers must use another backend.
 """
 from __future__ import annotations
 
+import threading
 from typing import Any, Callable, Optional, TypeVar
 
 import numpy as np
@@ -31,22 +32,46 @@ class CUDABackend(Backend):
             raise RuntimeError("no usable CUDA device / CuPy installation")
         self.xp = cp
         self.cp = cp
-        self._cutensor: Any = None
-        try:
-            from cupyx import cutensor as _ct  # noqa: F401
+        self._cutensor_mod: Any = None
+        self._cutensor_checked = False
+        self._cutensor_lock = threading.Lock()
 
-            # probe once: a broken cuTENSOR install must not surface mid-calculation
+    @property
+    def _cutensor(self) -> Any:
+        """``cupyx.cutensor`` once it has passed a self-test, otherwise ``None``.
+
+        Probed on first use, not when the backend is created: the first
+        cuTENSOR call adds about 0.7 GB of resident host memory (measured:
+        0.50 -> 1.21 GB), and the MP2 and CCSD kernels never call it.  PySCF
+        sizes its work blocks from ``max_memory`` minus the resident set, so
+        memory that HyperQC makes resident slows PySCF's CPU code down.
+        """
+        if not self._cutensor_checked:
+            with self._cutensor_lock:
+                if not self._cutensor_checked:
+                    self._cutensor_mod = self._probe_cutensor()
+                    self._cutensor_checked = True
+        return self._cutensor_mod
+
+    def _probe_cutensor(self) -> Any:
+        cp = self.cp
+        try:
+            from cupyx import cutensor as _ct
+
+            # a broken cuTENSOR install must not surface in the middle of a contraction
             a = cp.ones((2, 3), dtype=np.float64)
             b = cp.ones((3, 2), dtype=np.float64)
             out = cp.empty((2, 2), dtype=np.float64)
             _ct.contraction(1.0, a, "ij", b, "jk", 0.0, out, "ik")
             if abs(float(out[0, 0]) - 3.0) < 1e-12:
-                self._cutensor = _ct
+                return _ct
         except Exception:  # noqa: BLE001
-            self._cutensor = None
+            pass
+        return None
 
     @property
     def has_cutensor(self) -> bool:
+        """Whether cuTENSOR is usable (runs the self-test on first call)."""
         return self._cutensor is not None
 
     # -- data movement -----------------------------------------------------

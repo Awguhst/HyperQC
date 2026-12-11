@@ -126,7 +126,8 @@ SUITES: dict[str, tuple[str, list[Case]]] = {
            + _cc([("water", "cc-pvtz"), ("benzene", "cc-pvdz"), ("naphthalene", "cc-pvdz")],
                  "df-ccsd")
            + _cc([("naphthalene", "cc-pvdz")], "ccsd",
-                 ("pyscf", "gpu4pyscf", "hyperqc-auto", "hyperqc-balanced"), repeats=0)),
+                 ("pyscf", "hyperqc-auto", "hyperqc-balanced"))
+           + _cc([("naphthalene", "cc-pvdz")], "ccsd", ("gpu4pyscf",), repeats=0)),
 }
 
 

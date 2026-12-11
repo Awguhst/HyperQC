@@ -1,0 +1,73 @@
+# Benchmarking
+
+The numbers in `BENCHMARK_RESULTS.md` come from the scripts in `benchmarks/`. They are meant to
+be re-run: on the same machine to check a change, on another machine to see whether the
+conclusions transfer.
+
+## Protocol
+
+- **One process per case.** Importing GPU4PySCF changes CuPy's allocator for the whole process,
+  and BLAS kernels are chosen when the library loads; engines must not share a process.
+- **Strictly sequential**, with a short pause between cases. Nothing else should run.
+- **One cold run, then warm repetitions**, each with a fresh method object. The report gives the
+  cold time, the warm median, minimum and maximum. Long CCSD cases are run fewer times and are
+  marked when they were run only once.
+- **Identical inputs for every engine**: same geometry, basis, auxiliary basis, frozen core,
+  convergence thresholds and `max_memory`. For MP2 and CC the reference SCF is converged once
+  with PySCF on the CPU, cached, and reused by every engine, so all engines start from
+  bit-identical orbitals and only the correlation step is timed.
+- **Correctness is recorded with every timing**: the energy difference to PySCF is in the
+  per-case tables and summarised per engine.
+- **The environment is recorded**: package versions, HyperQC's git commit, relevant environment
+  variables, the load average when the case started, peak resident memory and peak VRAM.
+
+Two fairness corrections are built in and noted in the reports: GPU4PySCF is not charged for
+re-evaluating the Hartree-Fock energy inside its MP2/CC `kernel()`, and PySCF is run in three
+CPU configurations so that HyperQC is compared with the best of them.
+
+## Engines
+
+| Name | What it is |
+|---|---|
+| `pyscf@stock` | PySCF exactly as installed from PyPI |
+| `pyscf` | PySCF with AVX2 BLAS kernels (`OPENBLAS_CORETYPE=Haswell`) |
+| `pyscf@tuned` | as `pyscf`, with one BLAS thread (`OPENBLAS_NUM_THREADS=1`) |
+| `gpu4pyscf`, `gpu4pyscf-fp32` | GPU4PySCF in float64 / its float32 DF-MP2 mode |
+| `hyperqc-cpu`, `-cuda`, `-hybrid` | HyperQC with the device forced, float64 |
+| `hyperqc-auto` | HyperQC choosing the device, float64 (`strict`) |
+| `hyperqc-balanced` | HyperQC choosing the device, `balanced` precision |
+
+## Running
+
+```bash
+python benchmarks/run_suite.py --list                 # suites and their cases
+python benchmarks/run_suite.py --suite smoke          # two tiny cases, checks the tooling
+python benchmarks/run_suite.py --suite mp2 --resume   # skips cases that already have a record
+python benchmarks/run_suite.py --suite cc --only benzene
+python benchmarks/report.py reports/raw/mp2 --out reports/benchmarks --name mp2
+```
+
+Suites: `smoke`, `mp2`, `mp2-more`, `mp2-large`, `mp2-memory` (small VRAM/RAM budgets), `scf`,
+`cc`. Records are written to `reports/raw/<suite>/` (not in version control); reports to
+`reports/benchmarks/` as Markdown, CSV, JSON and PNG figures.
+
+A single case:
+
+```bash
+python benchmarks/run_case.py --system benzene --basis cc-pvtz --method df-mp2 \
+       --engine hyperqc-balanced --frozen-core --repeats 3
+```
+
+## Adding a system
+
+Add an entry to `_REGISTRY` in `benchmarks/molecules.py` (generated geometry or an XYZ file
+under `benchmarks/geometries/` with its source and licence), then reference it in a suite in
+`benchmarks/run_suite.py`.
+
+## Reading the results
+
+- Compare against "best PySCF", not "PySCF as installed", unless you are describing what a user
+  gains without touching their environment.
+- Sub-second cases scatter by tens of percent on a laptop; look at min and max.
+- A speed-up measured on a 6 GB laptop GPU with slow float64 says little about a workstation
+  card, and vice versa.

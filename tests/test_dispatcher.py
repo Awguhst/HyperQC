@@ -153,3 +153,22 @@ def test_tensordot_matches_numpy(be, rng):
                                np.tensordot(a, b, axes=([1, 2], [1, 0])), rtol=1e-12)
     np.testing.assert_allclose(be.tensordot(a, b, axes=1, device="cpu"),
                                np.tensordot(a, b, axes=1), rtol=1e-12)
+
+
+@pytest.mark.gpu
+def test_cutensor_is_probed_on_first_use_only(rng, cp):
+    """Creating the CUDA backend must not initialise cuTENSOR: its first call
+    makes about 0.7 GB of host memory resident, and PySCF subtracts the
+    resident set from max_memory when it sizes its blocks."""
+    from hyperqc.backends.cuda import CUDABackend
+    from hyperqc.hardware.capabilities import capabilities
+
+    be = CUDABackend()
+    assert be._cutensor_checked is False
+    a = rng.standard_normal((5, 6, 7))
+    b = rng.standard_normal((7, 6, 4))
+    got = be.to_numpy(be.einsum("ijk,kjl->il", a, b))
+    np.testing.assert_allclose(got, np.einsum("ijk,kjl->il", a, b), rtol=1e-12)
+    assert be._cutensor_checked is True
+    assert be.has_cutensor == capabilities().has_cutensor
+

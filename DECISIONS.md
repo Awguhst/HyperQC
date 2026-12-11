@@ -21,13 +21,26 @@ changes behaviour for code that never asked for it and cannot be made safe acros
 `HyperQCFallbackWarning`; the fallback is also recorded in `performance_report()`.
 A silent fallback would let a user believe a calculation was accelerated.
 
-### D-003 SCF is delegated to GPU4PySCF, not reimplemented (adopted; crossover still to be measured)
+### D-003 SCF is delegated to GPU4PySCF above a measured size, not reimplemented (adopted)
 GPU4PySCF's direct and density-fitted J/K builds are mature CUDA kernels. Its integral
 kernels are float64 and a reduced-precision path would mean new CUDA integral code
 (`research/EXISTING_IMPLEMENTATIONS.md` §2). HyperQC therefore wraps an SCF object, runs
-GPU4PySCF when it is installed and the system is large enough, and otherwise runs PySCF.
-Open: the size threshold in `adapters/scf.py` is a placeholder until the `scf` benchmark
-suite has been run.
+GPU4PySCF when it is installed and the system is large enough, and otherwise runs PySCF under
+the thread budget of D-064. The thresholds were measured against thread-governed PySCF
+(warm, DF, seconds PySCF / GPU4PySCF):
+
+| | N_ao | RHF | | N_ao | RKS-B3LYP |
+|---|---:|---|---|---:|---|
+| benzene/def2-SVP | 114 | 0.43 / 0.68 | water/def2-TZVPP | 59 | 0.68 / 0.77 |
+| water5/def2-SVP | 120 | 0.46 / 0.77 | water5/def2-SVP | 120 | 5.5 / 2.0 |
+| benzene/def2-TZVPP | 222 | 2.1 / 1.7 | benzene/def2-TZVPP | 222 | 13 / 4.3 |
+| water10/def2-SVP | 240 | 4.9 / 3.6 | | | |
+| water5/def2-TZVPP | 295 | 2.6 / 2.2 | | | |
+
+Hence delegation from 200 basis functions for Hartree-Fock and from 60 for DFT
+(`DELEGATE_MIN_NAO`, `DELEGATE_MIN_NAO_DFT` in `adapters/scf.py`; `tuning['scf_delegate_min_nao']`
+overrides both). The thresholds are specific to this machine; they are not derived from the
+calibration yet.
 
 ### D-004 Small DF-MP2 jobs are handed to PySCF's own loop (adopted)
 HyperQC's streamed pipeline has a fixed cost of 0.05-0.1 s per calculation. Measured warm
@@ -170,3 +183,115 @@ GPU4PySCF's `kernel()` then rebuilds it to recompute the HF energy (1.7 s for
 anthracene/cc-pVTZ), which PySCF and HyperQC do not do. The benchmark gives GPU4PySCF the
 reference energy instead, so only the correlation step is timed for every engine. Numbers
 quoted before this correction overstated HyperQC's advantage and are not used anywhere.
+
+### D-054 `gpu4pyscf-libxc-cuda12x` 0.9.0 is excluded (adopted)
+With 0.9.0, GPU4PySCF 1.9.3 crashes with a segmentation fault in `libgdft.GDFT_xc_gga` for
+hybrid functionals (`hyb_gga_xc_b3lyp`; LDA and GGA functionals work), with or without HyperQC
+loaded. 0.8.1 works. `scripts/setup_env.sh` pins 0.8.1, the `gpu4pyscf` extra excludes 0.9.0,
+and `hyperqc doctor` reports the broken combination.
+
+## Self-consistent field
+
+### D-064 PySCF SCF runs with one BLAS thread below 1000 basis functions (adopted)
+NumPy and SciPy bring their own pthread OpenBLAS pools (8 threads here), which run next to
+PySCF's OpenMP pool and oversubscribe the 4 cores. Measured, DF-RHF, default against one BLAS
+thread: water5/def2-SVP 4.8 s -> 0.5 s, water10/def2-SVP 11.6 -> 4.6 s, vitamin C/def2-TZVPP
+about 29 -> 20 s; DF-RKS/B3LYP: water5/def2-SVP 11.5 -> 5.5 s, benzene/def2-TZVPP 21 -> 13 s.
+`threadpoolctl` reproduces the effect of `OPENBLAS_NUM_THREADS=1` inside the process, so the
+SCF adapter applies it around `kernel()` and restores the pools afterwards. The 1000-function
+limit is a guess (above it threaded diagonalisation should pay); it was not reached on this
+machine (`research/RESEARCH_GAPS.md`). DF-MP2 and CCSD are not affected: their heavy BLAS calls
+go through PySCF's own single-threaded OpenBLAS inside OpenMP loops.
+
+## Coupled cluster
+
+### D-060 Only the particle-particle ladder of CCSD is replaced (adopted)
+Profile of one PySCF iteration, naphthalene/cc-pVDZ (24 occupied, 146 virtual): the ladder
+`sum_cd tau_ij^cd (ac|bd)` takes 5 s of 18 s with conventional integrals and 10-13 s of 20-23 s
+with density fitting. It enters through one method of the integral object
+(`eris._contract_vvvv_t2`), so it can be replaced for one object without touching PySCF. The
+adapters subclass `ccsd.CCSD` and `dfccsd.RCCSD`; everything else, including DIIS, (T) and the
+lambda equations, is PySCF's code.
+
+### D-061 Work is divided by term: ladder on the GPU, other terms concurrently on the CPU (adopted)
+The ladder enters the amplitude update linearly, so `update_amps` starts it on the GPU, lets
+PySCF compute the update without it, and adds `H / D` afterwards (exact; verified against
+PySCF's `update_amps` to 1e-12). The float64 ladder takes about 1.2 s on the GPU and is hidden
+behind roughly 10 s of CPU work per iteration. Splitting the *ladder itself* across both
+devices was not done: the CPU is already fully occupied.
+
+### D-062 Reduced precision for CCSD is an increment scheme, not "FP32 then one FP64 iteration" (adopted)
+`balanced` keeps a float64 reference `H(tau_ref)` (initially the exact `H(0) = 0`) and evaluates
+only `H32(tau - tau_ref)` in float32. After each call a fixed sample of 48 `(a, b)` index pairs
+is recomputed in float64 on the host; when the float32 error exceeds 1e-3 of the change of `H`
+since the previous call, the call is redone in float64 and becomes the new reference. Measured
+on water dimer and water/cc-pVDZ: 1-2 float64 evaluations in 15 iterations, final energies
+within 1e-12 Eh and amplitudes within 1e-11 of the float64 calculation. `experimental_fast`
+never takes a reference; its error (about 1e-9 Eh on the same systems) is measured and
+reported, not controlled.
+
+### D-063 Small CCSD jobs stay on PySCF (adopted; threshold estimated)
+Below 0.05 s of ideal CPU time per ladder evaluation (`tuning['ccsd_upstream_below_s']`),
+`device="auto"` uses PySCF: the device path costs two PCIe copies per iteration and the
+one-time construction of the device integrals. The decision is taken from the calibrated CPU
+rate before CUDA is initialised. The value is an estimate from those fixed costs; the `cc`
+benchmark suite brackets it (water/cc-pVTZ below, benzene/cc-pVDZ above) but does not locate
+the break-even point.
+
+### D-065 The ladder integrals are stored as W+ and W- on the device when they fit (adopted)
+With `W+-[(c>=d),(a>=b)] = ((ac|bd) +- (ad|bc))/2` the ladder is two GEMMs on packed pair
+indices at half the floating point operations of the plain contraction, with no per-iteration
+unpacking. Measured for 146 virtuals, 300 occupied pairs: 1.15 s per float64 call against 4.8 s
+for the block formulation that assembles `(ac|bd)` from the DF tensor in every call (and
+0.25 s per float32 call for either). The symmetric plan needs `2 P^2` elements in steady state
+and `3 P^2` while it is built (`P = nvir (nvir+1)/2`); the block plan is the fallback for larger
+virtual spaces.
+
+### D-066 CCSD is not delegated to GPU4PySCF (adopted)
+GPU4PySCF 1.9.3 has an integral-direct float64 CCSD without density fitting, (T) or lambda
+equations. On this card it took 91 s for three iterations of naphthalene/cc-pVDZ (PySCF on the
+CPU: about 18 s per iteration) and 15.6 s for water/cc-pVTZ (PySCF: 1.6 s). It is kept as a
+benchmark reference only.
+
+### D-067 Cached device memory is returned to the driver when an engine goes away (adopted)
+Under WSL2 an over-committed card does not raise out-of-memory: it pages into shared system
+memory and slows down by an order of magnitude (a float32 ladder call went from 0.25 s to 3 s
+when 1.8 GB of freed-but-cached pool blocks from a previous engine were still held). The ladder
+engine frees the pool after building its integrals and when it is closed.
+
+### D-068 The engine is built lazily and released by reference counting (adopted)
+`ao2mo()` is also called by (T) and the density-matrix code, which never evaluate a ladder, so
+the device integrals are built on first use. The engine refers to its `eris` object only
+weakly: when `eris` is dropped the VRAM is released at once, without waiting for the garbage
+collector. Its finaliser never blocks; an earlier version waited for its worker thread there
+and deadlocked when the collector had already retired the thread.
+
+### D-069 cuTENSOR is initialised on first use, not with the GPU backend (adopted)
+The first cuTENSOR call makes about 0.7 GB of host memory resident (measured: 0.50 -> 1.21 GB
+for the process; CuPy, the CUDA context and cuBLAS together are about 0.4 GB). The backend used
+to run a cuTENSOR self-test when it was created. PySCF sizes the work blocks of its CCSD from
+`max_memory` minus the resident set, so in conventional CCSD on naphthalene/cc-pVDZ with
+`max_memory` = 3000 MB the resident set passed the limit after a few iterations, PySCF's
+blocks collapsed to their minimum and the calculation took 411 s against 218 s for PySCF,
+although the GPU ladder itself needed 17 s. With the self-test deferred to the first GPU
+`einsum` of the tensor backend (the MP2 and CCSD kernels never call cuTENSOR) the same
+calculation takes about 210 s against 268 s for PySCF measured back to back. The remaining
+0.4 GB of the CUDA runtime still narrows PySCF's blocks when `max_memory` is tight; HyperQC
+does not raise `max_memory` on the user's behalf (documented in `docs/performance_tuning.md`).
+
+### D-070 The float64 verification sample is read in one sequential pass (adopted)
+The sample `(a_k c|b_k d)` of the increment scheme needs scattered rows of the packed
+integrals. Read as scattered selections from PySCF's HDF5 file that took 25 s for 146 virtuals
+(48 samples); one sequential pass over the dataset that picks the entries on the way takes
+about a second.
+
+### D-071 Benchmarks give every engine the same in-memory integral state (adopted)
+The reference SCF of a case is cached so that every engine starts from the same orbitals. The
+engine that happened to fill the cache then still held the AO integrals of that SCF in memory,
+the others did not; PySCF's conventional CCSD takes a different integral-transformation path
+and sizes its blocks differently in the two situations. The worker now drops the integrals
+and rebuilds them exactly when PySCF itself would keep them after an SCF (`_is_mem_enough`),
+for every CPU engine, outside the timed region. The conventional-CCSD cases were re-run under
+this rule; the density-fitted cases were not affected (their SCF fitting tensor was always
+released).
+

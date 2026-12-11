@@ -146,6 +146,30 @@ def test_hdf5_integrals(ints, tmp_path):
 
 
 @pytest.mark.gpu
+@pytest.mark.parametrize("storage", ["hdf5", "numpy"])
+def test_verification_sample_is_read_in_one_pass(ints, tmp_path, monkeypatch, storage):
+    """The float64 sample (a_k c|b_k d) must equal the packed integrals it is
+    drawn from, also when the pass over an HDF5 dataset takes many chunks."""
+    import h5py
+
+    from hyperqc.kernels import ccsd as kernels
+
+    _vvl, v = ints
+    monkeypatch.setattr(kernels, "_MIB", 16)        # a few rows per chunk
+    with h5py.File(tmp_path / "vvvv.h5", "w") as fh:
+        src = fh.create_dataset("vvvv", data=v) if storage == "hdf5" else v
+        eng = LadderEngine(NOCC, NVIR, vvvv=src, reference=_reference(v), precision="balanced")
+        try:
+            got = eng._msamp.reshape(-1, NVIR, NVIR)
+            pfull = pair_tables(NVIR)[2]
+            assert len(eng._a_s) == got.shape[0] > 0
+            for k, (a, b) in enumerate(zip(eng._a_s, eng._b_s)):
+                np.testing.assert_array_equal(got[k], v[np.ix_(pfull[a], pfull[b])])
+        finally:
+            eng.close()
+
+
+@pytest.mark.gpu
 def test_engine_rejects_inconsistent_input(ints):
     vvl, v = ints
     with pytest.raises(ValueError):
@@ -307,6 +331,29 @@ def test_strict_ccsd_matches_pyscf(water, kind, overlap):
     assert lad["scheme"] == "fp64" and lad["fp32"] == 0 and lad["fp64_cpu"] == 0
     assert lad["fp64_device"] == lad["calls"] >= 5
     assert abs(my.ccsd_t() - ref.ccsd_t()) < 1e-10
+
+
+@pytest.mark.gpu
+@pytest.mark.parametrize("precision", ["strict", "balanced"])
+def test_out_of_core_integrals_written_by_pyscf(water, precision):
+    """Without AO integrals in memory PySCF writes the MO integrals to HDF5;
+    the engine then reads (ac|bd) and its float64 sample from the file."""
+    import h5py
+
+    mf, ref = water["conv"]
+    mf_disk = mf.copy()
+    mf_disk._eri = None
+    my = hyperqc.accelerate(cc.CCSD(mf_disk, frozen=1), precision=precision)
+    my.conv_tol, my.conv_tol_normt = 1e-10, 1e-8
+    with hyperqc.config_context(tuning=ACCELERATE):
+        eris = my.ao2mo()
+        assert isinstance(eris.vvvv, h5py.Dataset)
+        my.kernel(eris=eris)
+    assert my.converged
+    assert abs(my.e_corr - ref.e_corr) < (1e-10 if precision == "strict" else 1e-9)
+    lad = my.hyperqc_info["ladder"]
+    assert lad["source"] == "vvvv" and lad["fp64_cpu"] == 0
+    assert (lad["fp32"] > 0) is (precision == "balanced")
 
 
 @pytest.mark.gpu

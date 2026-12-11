@@ -1,0 +1,32 @@
+# Roadmap
+
+Milestones follow the project brief. "Done" means implemented, tested against PySCF and
+benchmarked on the reference machine; anything less is listed as partial with what is missing.
+
+| Milestone | State | Notes |
+|---|---|---|
+| M1 Research and environment | Done | `research/`, isolated WSL2 environment, hardware profile, calibration |
+| M2 Baselines | Done | Benchmark worker and suites for PySCF (three CPU configurations) and GPU4PySCF |
+| M3 Mathematical backend | Partial | `einsum`/pairwise contraction and dense linear algebra with CPU, GPU and hybrid placement. No FFT, sparse or accelerated iterative eigensolvers |
+| M4 Memory | Done for the kernels that exist | Budgets per tier, tiled tensors in VRAM/RAM/disk, pinned staging, LRU device cache, OOM fallback |
+| M5 Heterogeneous execution | Partial | Shared two-device work queue, asynchronous integral pipeline, term-level CPU/GPU split. No general task graph |
+| M6 HF / DFT / MP2 | Done for closed shell | DF-RMP2 on HyperQC kernels; RHF/UHF/RKS delegated to GPU4PySCF above measured sizes. UMP2 and gradients: PySCF |
+| M7 CCSD / (T) | Partial | Closed-shell CCSD and DF-CCSD with the ladder on the GPU. (T): PySCF |
+| M8 Extended methods | Not started | EOM-CC, TDDFT, CASSCF, periodic: PySCF fallback with warning |
+| M9 Advanced optimisation | Partial | Mixed precision with verification (MP2, CCSD ladder), streamed fit, online CPU-kernel selection. No autotuner module, no emulated FP64 |
+| M10 Production readiness | Partial | CLI, tests, documentation, wheel builds locally. No CI run, no release, one test machine |
+
+## Next steps, in order of expected benefit
+
+1. **CCSD `ovvv` terms on the GPU**, concurrent with the `voov` terms on the CPU. Measured
+   potential: one DF-CCSD iteration of naphthalene/cc-pVDZ from about 11.5 s to about 6-7 s.
+2. **Cache the hardware profile between processes** to remove the 2-3 s start-up cost.
+3. **Derive the constant thresholds from the calibration** (SCF delegation, CCSD routing,
+   BLAS thread rule) and confirm them on a second machine.
+4. **Hybrid three-centre integrals** for DF-MP2 (CPU and GPU generating blocks concurrently).
+5. **(T) with float32 GEMMs** and float64 accumulation.
+6. **UMP2** on the existing pair-block kernel; **UCCSD ladders** on the existing engine.
+7. **Replay a contraction trace** against static placement policies (hypothesis 8).
+8. **Continuous integration** on a CPU-only runner; GPU tests on a self-hosted runner.
+9. **Release engineering:** a second test machine, native Windows run, PyPI publication (only
+   with the maintainer's explicit approval).

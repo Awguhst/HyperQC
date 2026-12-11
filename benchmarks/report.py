@@ -259,7 +259,10 @@ def markdown(rows: list[dict[str, Any]], name: str, suite: dict[str, Any],
         out.append("- CCSD: the whole coupled-cluster step is timed (integral transformation and "
                    "iterations to PySCF's default thresholds, conv_tol 1e-7 Eh and 1e-5 on the "
                    "amplitudes) on a converged RHF reference; frozen core. GPU4PySCF's CCSD is "
-                   "integral-direct on the GPU and exists for conventional integrals only.")
+                   "integral-direct on the GPU and exists for conventional integrals only. For "
+                   "conventional CCSD the CPU engines start with the AO integrals in memory "
+                   "whenever PySCF would have kept them after the SCF (it then transforms them "
+                   "in core), as in a script that runs SCF and CCSD in one process.")
     if any(r.get("single_run") for r in ok):
         out.append("- Cases marked *single run* were executed once (no warm repetitions); their "
                    "one wall time takes the place of the warm median, so they carry no "

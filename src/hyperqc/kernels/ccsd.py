@@ -177,13 +177,6 @@ def small_ladder(nocc: int, nvir: int) -> Optional[dict[str, Any]]:
             "ideal_ladder_seconds": ideal, "threshold_seconds": limit, "ladder_flops": flops}
 
 
-def _rows(arr: Any, idx: np.ndarray) -> np.ndarray:
-    """``arr[idx]`` for a NumPy array or an HDF5 dataset (``idx`` increasing)."""
-    if isinstance(arr, np.ndarray):
-        return arr[idx]
-    return np.asarray(arr[idx.tolist()])
-
-
 # --------------------------------------------------------------------------
 # device plans
 # --------------------------------------------------------------------------
@@ -548,15 +541,33 @@ class LadderEngine:
     def _sample_matrix(self) -> np.ndarray:
         """Float64 ``M[k, (c,d)] = (a_k c | b_k d)`` for the verification sample."""
         nvir = self.nvir
-        m = np.empty((len(self._a_s), nvir * nvir))
-        for k, (a, b) in enumerate(zip(self._a_s, self._b_s)):
-            ra, rb = self._pfull[a], self._pfull[b]
-            if self._vvl is not None:
-                blk = self._vvl[ra] @ self._vvl[rb].T
-            else:
-                blk = _rows(self._vvvv, ra)[:, rb]
-            m[k] = np.asarray(blk, dtype=np.float64).ravel()
-        return m
+        n_samp = len(self._a_s)
+        ra = self._pfull[self._a_s]            # (n_samp, nvir): packed row of (a_k, c)
+        rb = self._pfull[self._b_s]            # (n_samp, nvir): packed column of (b_k, d)
+        m = np.empty((n_samp, nvir, nvir))
+        if self._vvl is not None:
+            for k in range(n_samp):
+                m[k] = self._vvl[ra[k]] @ self._vvl[rb[k]].T
+            return m.reshape(n_samp, nvir * nvir)
+        # One sequential pass over the packed integrals.  The rows a sample
+        # needs are scattered, and h5py reads a scattered selection row by row:
+        # 48 samples took 25 s that way for 146 virtuals, a pass takes about 1 s.
+        rows = ra.ravel()
+        order = np.argsort(rows, kind="stable")
+        rows = rows[order]
+        k_of = np.repeat(np.arange(n_samp), nvir)[order]
+        c_of = np.tile(np.arange(nvir), n_samp)[order]
+        step = max(1, (64 * _MIB) // (self.npair * 8))
+        pos = 0
+        while pos < len(rows):
+            r0 = int(rows[pos])
+            r1 = min(self.npair, r0 + step)
+            end = int(np.searchsorted(rows, r1, side="left"))
+            chunk = np.asarray(self._vvvv[r0:r1])
+            sel = slice(pos, end)
+            m[k_of[sel], c_of[sel]] = chunk[(rows[sel] - r0)[:, None], rb[k_of[sel]]]
+            pos = end
+        return m.reshape(n_samp, nvir * nvir)
 
     # -- evaluation ----------------------------------------------------------
     def _eval_device(self, name: str, x: np.ndarray) -> np.ndarray:

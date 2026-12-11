@@ -1,0 +1,70 @@
+# HyperQC: notes for an AI assistant (or a new developer) working in this repository
+
+HyperQC is a Python library that accelerates PySCF calculations on one consumer machine
+(multicore CPU + one NVIDIA GPU). Read `PROJECT_STATUS.md` first for what works, then
+`docs/developer_guide.md` for the rules.
+
+## Environment
+
+- Development and all measurements happen under **WSL2 Ubuntu 24.04** in the virtual
+  environment `~/.venvs/hyperqc` (created by `scripts/setup_env.sh`). GPU4PySCF has no
+  Windows wheel.
+- From Windows Git Bash, run anything inside that environment with
+  `MSYS_NO_PATHCONV=1 wsl -d Ubuntu-24.04 -- bash scripts/wsl_run.sh <command>`.
+- Do not install anything system-wide, change drivers, or touch global Python packages.
+- Nothing is published anywhere. Commits are local.
+
+## Commands
+
+```bash
+python -m pytest tests -q -p no:cacheprovider     # ~70 s with a GPU; must stay green
+hyperqc validate                                   # energies against PySCF, small molecules
+hyperqc compatibility --write                      # regenerate compatibility.json / COMPATIBILITY.md
+python benchmarks/run_suite.py --suite smoke       # benchmark tooling check
+python benchmarks/run_suite.py --suite cc --resume # a real suite (one process per case)
+python benchmarks/report.py reports/raw/cc --out reports/benchmarks --name cc
+```
+
+## Where things are
+
+| Path | Contents |
+|---|---|
+| `src/hyperqc/api.py` | `accelerate()` and the handler registry |
+| `src/hyperqc/adapters/` | PySCF subclasses: `mp.py` (DF-MP2), `cc.py` (CCSD), `scf.py` (delegation) |
+| `src/hyperqc/kernels/` | numerical kernels on plain arrays: `mp2.py`, `ccsd.py`, `integrals.py`, `contractions.py` |
+| `src/hyperqc/core/` | cost model, scheduler (CPU+GPU work sharing), dispatcher (tensor backend), profiler |
+| `src/hyperqc/memory/` | budgets, tiled tensors, pinned transfers, device cache |
+| `src/hyperqc/hardware/` | discovery, calibration, capabilities, thread control |
+| `src/hyperqc/precision/` | precision policies and error estimators |
+| `src/hyperqc/compatibility.py` | the method status matrix (source of the JSON and Markdown files) |
+| `benchmarks/` | `run_case.py` (one case, one process), `run_suite.py`, `report.py`, `molecules.py` |
+| `research/` | literature review, analysis of existing codes, verified source list |
+
+## Rules that are easy to break
+
+1. Never claim a speed-up or a working path that has not been measured or tested here.
+   Benchmark numbers in documents come from `reports/benchmarks/`; do not edit them by hand.
+2. Every fallback is visible: `HyperQCFallbackWarning`, `obj.hyperqc_info`, the profiler.
+3. Float64 is the default; reduced precision is opt-in and always reports a measured error.
+4. No monkey-patching of PySCF/NumPy and no global state changes that outlive a call.
+5. Device memory is reserved through the memory manager and released by reference counting;
+   finalisers never block. Return CuPy pool blocks to the driver after large objects go away
+   (WSL2 pages over-committed VRAM instead of failing, which is about ten times slower).
+6. The GPU on the development machine is slow in float64 (about 1.5x the CPU) and fast in
+   float32 (about 40x). Design decisions here depend on that ratio; check `DECISIONS.md`
+   before generalising.
+7. PySCF sizes its blocks from `max_memory` minus the resident set size. Anything that adds
+   resident memory changes PySCF's speed.
+8. Record design decisions with their evidence in `DECISIONS.md`; update `TODO.md`,
+   `KNOWN_LIMITATIONS.md`, `PROJECT_STATUS.md` and `BENCHMARK_RESULTS.md` with the code.
+9. Large downloads (`vendor/`), raw benchmark records (`reports/raw/`) and scratch files stay
+   out of version control.
+
+## Gotchas
+
+- `hyperqc.configure(tuning={...})` replaces the whole tuning dictionary.
+- Importing GPU4PySCF changes CuPy's default allocator for the process: benchmark engines
+  never share a process.
+- `gpu4pyscf-libxc-cuda12x` 0.9.0 crashes on hybrid functionals on this machine; the
+  environment pins 0.8.1.
+- PySCF's bundled OpenBLAS is single-threaded; NumPy's and SciPy's are not. See D-064.

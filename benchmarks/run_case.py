@@ -299,6 +299,18 @@ def _build_cc_case(args: argparse.Namespace, mol: Any, meta: dict[str, Any],
         mf = scf.RHF(mol)
         meta["reference"] = {"method": "RHF, exact integrals (PySCF CPU)",
                              **_reference_scf(mf, mol, "rhf", args)}
+        # Same in-memory state for every engine, whether the orbitals were just
+        # converged or came from the cache.  PySCF keeps the AO integrals after an
+        # SCF when they fit in max_memory, and its CCSD (which HyperQC inherits)
+        # then transforms them in core -- so reproduce exactly that decision
+        # here.  GPU4PySCF does not use host integrals.
+        import gc
+
+        mf._eri = None
+        gc.collect()
+        if not engine.startswith("gpu4pyscf") and mf._is_mem_enough():
+            mf._eri = mol.intor("int2e", aosym="s8")
+        meta["reference"]["ao_integrals_in_memory"] = mf._eri is not None
     if use_df:
         mf.with_df._cderi = None    # the CC step must not benefit from the JK tensor
     e_ref = float(mf.e_tot)
