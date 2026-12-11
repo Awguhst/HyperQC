@@ -175,7 +175,11 @@ class Profiler:
 
     # ------------------------------------------------------------------- memory
     def sample_memory(self) -> None:
-        """Update peak RAM (process RSS) / VRAM (CuPy pool) high-water marks."""
+        """Update peak RAM (process RSS) / VRAM high-water marks.
+
+        VRAM is read from the driver (device-wide memory in use), not from
+        CuPy's pool: GPU4PySCF installs an allocator that bypasses the pool
+        for large blocks, so pool statistics under-report."""
         if not self.enabled:
             return
         try:
@@ -191,7 +195,8 @@ class Profiler:
 
             cp = cupy_or_none()
             if cp is not None:
-                used = cp.get_default_memory_pool().total_bytes()
+                free, total = cp.cuda.Device().mem_info
+                used = int(total - free)
                 if used > self.peak_vram_bytes:
                     self.peak_vram_bytes = used
         except Exception:  # noqa: BLE001

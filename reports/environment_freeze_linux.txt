@@ -10,7 +10,7 @@ gpu4pyscf-cuda12x==1.9.3
 gpu4pyscf-libxc-cuda12x==0.9.0
 h5py==3.16.0
 # Editable Git install with no remote (hyperqc==0.1.0.dev0)
--e /mnt/c/Users/asdfg/Desktop/HyperQC
+-e /mnt/c/Users/<user>/Desktop/HyperQC
 iniconfig==2.3.1
 kiwisolver==1.5.1
 matplotlib==3.11.2

@@ -1,0 +1,180 @@
+{
+  "generated": "2026-12-11T08:08:13+00:00",
+  "hostname_hash": "c4db75c7fa1b",
+  "os_name": "Linux (Ubuntu 24.04.4 LTS)",
+  "os_version": "#1 SMP PREEMPT_DYNAMIC Thu Jun  5 18:30:46 UTC 2025",
+  "kernel": "6.6.87.2-microsoft-standard-WSL2",
+  "is_wsl": true,
+  "cpu": {
+    "model": "AMD Ryzen 5 7235HS",
+    "vendor": "AuthenticAMD",
+    "architecture": "x86_64",
+    "physical_cores": 4,
+    "logical_cores": 8,
+    "max_frequency_mhz": 3193.9170000000004,
+    "cache_l1d_kb": 32,
+    "cache_l2_kb": 512,
+    "cache_l3_kb": 8192,
+    "simd": {
+      "SSE2": true,
+      "SSE3": true,
+      "SSSE3": true,
+      "SSE41": true,
+      "SSE42": true,
+      "POPCNT": true,
+      "F16C": true,
+      "AVX": true,
+      "FMA3": true,
+      "AVX2": true,
+      "AVX512F": false,
+      "AVX512CD": false,
+      "AVX512BW": false,
+      "AVX512DQ": false,
+      "AVX512VL": false,
+      "NEON": false,
+      "ASIMD": false,
+      "SVE": false
+    },
+    "numa_nodes": 1
+  },
+  "memory": {
+    "total_bytes": 8164438016,
+    "available_bytes": 7644143616,
+    "swap_total_bytes": 2147483648,
+    "virtualized_limit": true,
+    "modules": []
+  },
+  "gpus": [
+    {
+      "index": 0,
+      "name": "NVIDIA GeForce RTX 3050 6GB Laptop GPU",
+      "uuid": "GPU-93aadd82-8148-7c57-4d0c-43ea3f94ed1b",
+      "driver_version": "591.66",
+      "compute_capability": "8.6",
+      "memory_total_bytes": 6441926656,
+      "memory_free_bytes": 5399117824,
+      "pcie_gen_current": 4,
+      "pcie_gen_max": 4,
+      "pcie_width_current": 8,
+      "pcie_width_max": 16,
+      "power_limit_w": null,
+      "multiprocessor_count": 20,
+      "tensor_cores": true,
+      "tf32_capable": true,
+      "cuda_usable": true,
+      "notes": []
+    }
+  ],
+  "storage": [
+    {
+      "path": "/mnt/c/Users/<user>/Desktop/HyperQC",
+      "total_bytes": 510858883072,
+      "free_bytes": 84611014656,
+      "filesystem": "9p",
+      "device": "C:\\",
+      "kind": "9p (WSL host mount)"
+    },
+    {
+      "path": "/tmp",
+      "total_bytes": 1081101176832,
+      "free_bytes": 1015537111040,
+      "filesystem": "ext4",
+      "device": "/dev/sdd",
+      "kind": "virtual disk (WSL2 VHDX on host storage)"
+    },
+    {
+      "path": "/tmp/hyperqc_scratch",
+      "total_bytes": 1081101176832,
+      "free_bytes": 1015537111040,
+      "filesystem": "ext4",
+      "device": "/dev/sdd",
+      "kind": "virtual disk (WSL2 VHDX on host storage)"
+    }
+  ],
+  "software": {
+    "python_version": "3.12.3",
+    "python_executable": "/root/.venvs/hyperqc/bin/python",
+    "python_implementation": "CPython",
+    "other_pythons": [
+      "python3.12 -> /root/.venvs/hyperqc/bin/python3.12"
+    ],
+    "packages": {
+      "numpy": "2.5.5",
+      "scipy": "1.18.1",
+      "h5py": "3.16.0",
+      "psutil": "7.2.2",
+      "threadpoolctl": "3.8.0",
+      "pyscf": "2.15.1",
+      "cupy-cuda12x": "14.2.0",
+      "cutensor-cu12": "2.9.0",
+      "gpu4pyscf-cuda12x": "1.9.3",
+      "gpu4pyscf-libxc-cuda12x": "0.9.0",
+      "opt_einsum": "3.4.0",
+      "hyperqc": "0.1.0.dev0"
+    },
+    "blas_libraries": [
+      {
+        "user_api": "openmp",
+        "internal_api": "openmp",
+        "prefix": "libgomp",
+        "version": null,
+        "threading_layer": null,
+        "architecture": null,
+        "num_threads": 8,
+        "filepath": "/root/.venvs/hyperqc/lib/python3.12/site-packages/pyscf/lib/libgomp-a34b3233.so.1.0.0"
+      },
+      {
+        "user_api": "blas",
+        "internal_api": "openblas",
+        "prefix": "libscipy_openblas",
+        "version": "0.3.31.dev",
+        "threading_layer": "pthreads",
+        "architecture": "Haswell",
+        "num_threads": 8,
+        "filepath": "/root/.venvs/hyperqc/lib/python3.12/site-packages/scipy.libs/libscipy_openblas-5f890258.so"
+      },
+      {
+        "user_api": "blas",
+        "internal_api": "openblas",
+        "prefix": "libopenblas",
+        "version": null,
+        "threading_layer": "disabled",
+        "architecture": "Haswell",
+        "num_threads": 1,
+        "filepath": "/root/.venvs/hyperqc/lib/python3.12/site-packages/pyscf/lib/libopenblas-r0-f650aae0.3.3.so"
+      },
+      {
+        "user_api": "blas",
+        "internal_api": "openblas",
+        "prefix": "libscipy_openblas",
+        "version": "0.3.34.237.2",
+        "threading_layer": "pthreads",
+        "architecture": "Haswell",
+        "num_threads": 8,
+        "filepath": "/root/.venvs/hyperqc/lib/python3.12/site-packages/numpy.libs/libscipy_openblas64_-4b78795a.so"
+      }
+    ],
+    "numpy_blas": "scipy-openblas 0.3.34.237.2",
+    "scipy_blas": "scipy-openblas 0.3.31.dev",
+    "cuda_runtime_version": "12.9",
+    "cuda_driver_api_version": "12.9",
+    "nvidia_smi_cuda_version": "13.1",
+    "cutensor_available": true,
+    "cutensor_version": "2.9.0",
+    "gpu4pyscf_available": true,
+    "compilers": {
+      "gcc": "/usr/bin/gcc",
+      "g++": "/usr/bin/g++",
+      "gfortran": null,
+      "clang": null,
+      "cl": null,
+      "nvcc": null,
+      "cmake": null,
+      "ninja": null,
+      "make": "/usr/bin/make"
+    }
+  },
+  "probe_notes": [
+    "running under WSL2: RAM figures are the VM allotment, not the physical machine; CUDA goes through the GPU-PV (dxgkrnl) path"
+  ]
+}

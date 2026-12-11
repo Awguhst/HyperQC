@@ -1,0 +1,295 @@
+"""Run ONE benchmark case in this process and write a JSON record.
+
+A case = system x basis x method x engine.  One process per case keeps the
+engines from contaminating each other (GPU4PySCF replaces CuPy's allocator on
+import; BLAS kernels are selected from the environment at library load).
+
+Engines
+-------
+pyscf              stock PySCF on the CPU (BLAS kernel: whatever the environment selects)
+gpu4pyscf          GPU4PySCF, defaults (float64)
+gpu4pyscf-fp32     GPU4PySCF DF-MP2 with fp_type='FP32'
+hyperqc-cpu        HyperQC, device="cpu",    precision="strict"
+hyperqc-cuda       HyperQC, device="cuda",   precision="strict"
+hyperqc-hybrid     HyperQC, device="hybrid", precision="strict"
+hyperqc-auto       HyperQC, device="auto",   precision="strict"
+hyperqc-balanced   HyperQC, device="auto",   precision="balanced"
+hyperqc-fast       HyperQC, device="auto",   precision="experimental_fast"
+(--vram-limit-gb / --ram-limit-gb turn any hyperqc engine into a tiled / out-of-core run)
+
+Methods
+-------
+df-rhf     density-fitted RHF, timed from scratch (same JK fitting basis in every engine)
+df-rks     density-fitted RKS (--xc, default b3lyp)
+df-mp2     density-fitted MP2 on a converged reference; ONLY the MP2 step is
+           timed (integral build + energy), the same RI basis in every engine,
+           no amplitudes kept (with_t2=False)
+
+Protocol: run 0 is the cold run (library loading, CUDA context, kernel
+compilation); it is reported separately.  The following ``--repeats`` runs
+are warm; their median / min / max / standard deviation are reported.  Every
+run builds a fresh method object, so nothing is cached between repeats.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import platform
+import statistics
+import sys
+import time
+import traceback
+from typing import Any, Callable, Optional
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+ENGINES = ("pyscf", "gpu4pyscf", "gpu4pyscf-fp32", "hyperqc-cpu", "hyperqc-cuda",
+           "hyperqc-hybrid", "hyperqc-auto", "hyperqc-balanced", "hyperqc-fast")
+METHODS = ("df-rhf", "df-rks", "df-mp2")
+HQ = {"hyperqc-cpu": ("cpu", "strict"), "hyperqc-cuda": ("cuda", "strict"),
+      "hyperqc-hybrid": ("hybrid", "strict"), "hyperqc-auto": ("auto", "strict"),
+      "hyperqc-balanced": ("auto", "balanced"), "hyperqc-fast": ("auto", "experimental_fast")}
+
+
+def _ri_basis(basis: str) -> str:
+    b = basis.lower().replace("_", "-")
+    known = {"def2-svp": "def2-svp-ri", "def2-tzvp": "def2-tzvp-ri", "def2-tzvpp": "def2-tzvpp-ri",
+             "def2-qzvp": "def2-qzvp-ri", "def2-qzvpp": "def2-qzvpp-ri",
+             "cc-pvdz": "cc-pvdz-ri", "cc-pvtz": "cc-pvtz-ri", "cc-pvqz": "cc-pvqz-ri",
+             "aug-cc-pvdz": "aug-cc-pvdz-ri", "aug-cc-pvtz": "aug-cc-pvtz-ri"}
+    if b not in known:
+        raise SystemExit(f"no RI fitting basis known for {basis!r}; pass --auxbasis")
+    return known[b]
+
+
+def _gpu_sync() -> None:
+    try:
+        import cupy as cp
+
+        cp.cuda.Stream.null.synchronize()
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def _versions() -> dict[str, Any]:
+    # distribution metadata only: importing gpu4pyscf here would install its
+    # CuPy allocator in every engine's process
+    from importlib import metadata
+
+    out: dict[str, Any] = {"python": platform.python_version(), "platform": platform.platform()}
+    for dist in ("numpy", "scipy", "pyscf", "cupy-cuda12x", "gpu4pyscf-cuda12x", "cutensor-cu12",
+                 "hyperqc"):
+        try:
+            out[dist] = metadata.version(dist)
+        except metadata.PackageNotFoundError:
+            out[dist] = None
+    return out
+
+
+def build_case(args: argparse.Namespace) -> tuple[Callable[[], dict[str, Any]], dict[str, Any]]:
+    """Return ``(run_once, meta)``; ``run_once`` performs one timed execution."""
+    import numpy as np
+    from pyscf import df, lib, scf
+    from pyscf.mp import dfmp2
+
+    import molecules
+
+    mol = molecules.build(args.system, args.basis, max_memory=args.max_memory_mb)
+    nocc = mol.nelectron // 2
+    meta: dict[str, Any] = {"natm": mol.natm, "nelectron": mol.nelectron, "nao": mol.nao_nr(),
+                            "nocc": nocc, "nvir": mol.nao_nr() - nocc, "spin": mol.spin,
+                            "omp_threads": lib.num_threads()}
+    engine = args.engine
+    hq = HQ.get(engine)
+    if hq is not None:
+        import hyperqc
+
+        limits: dict[str, Any] = {}
+        if args.vram_limit_gb:
+            limits["vram_limit_gb"] = args.vram_limit_gb
+        if args.ram_limit_gb:
+            limits["ram_limit_gb"] = args.ram_limit_gb
+        hyperqc.configure(warn_on_fallback=True, **limits)
+
+    # ------------------------------------------------------------------ SCF
+    if args.method in ("df-rhf", "df-rks"):
+        jk = args.auxbasis or "def2-universal-jkfit"
+        meta["auxbasis"] = jk
+
+        def make_cpu() -> Any:
+            if args.method == "df-rks":
+                from pyscf import dft
+
+                mf = dft.RKS(mol, xc=args.xc).density_fit(auxbasis=jk)
+                mf.grids.level = 3
+            else:
+                mf = scf.RHF(mol).density_fit(auxbasis=jk)
+            mf.conv_tol = 1e-9
+            mf.max_cycle = 100
+            return mf
+
+        def run_once() -> dict[str, Any]:
+            t0 = time.perf_counter()
+            if engine == "pyscf":
+                mf = make_cpu()
+                e = mf.kernel()
+                extra: dict[str, Any] = {}
+            elif engine == "gpu4pyscf":
+                mf = make_cpu().to_gpu()
+                e = float(mf.kernel())
+                _gpu_sync()
+                extra = {}
+            elif hq is not None:
+                import hyperqc
+
+                mf = hyperqc.accelerate(make_cpu(), device=hq[0], precision=hq[1])
+                e = mf.kernel()
+                extra = {"hyperqc_info": mf.hyperqc_info}
+            else:
+                raise SystemExit(f"engine {engine} does not apply to {args.method}")
+            wall = time.perf_counter() - t0
+            return {"wall_s": wall, "energy": float(e), "converged": bool(mf.converged),
+                    "cycles": int(getattr(mf, "cycles", -1) or -1), **extra}
+        return run_once, meta
+
+    # ------------------------------------------------------------------ MP2
+    ri = args.auxbasis or _ri_basis(args.basis)
+    meta["auxbasis"] = ri
+    auxmol = df.addons.make_auxmol(mol, ri)
+    meta["naux"] = auxmol.nao_nr()
+    frozen = None
+    if args.frozen_core:
+        from pyscf.data import elements
+
+        frozen = elements.chemcore(mol)
+        meta["frozen"] = frozen
+        meta["nocc_active"] = nocc - frozen
+    # reference: converged DF-RHF on the CPU, identical for every engine, not timed
+    t0 = time.perf_counter()
+    mf = scf.RHF(mol).density_fit(auxbasis="def2-universal-jkfit")
+    mf.conv_tol = 1e-10
+    mf.kernel()
+    meta["reference"] = {"method": "DF-RHF/def2-universal-jkfit (PySCF CPU)", "e_tot": float(mf.e_tot),
+                         "converged": bool(mf.converged), "seconds": time.perf_counter() - t0}
+    if not mf.converged:
+        raise SystemExit("reference SCF did not converge")
+    mf.with_df._cderi = None        # free the JK tensor: the MP2 step must not benefit from it
+    gmf = None
+    if engine.startswith("gpu4pyscf"):
+        gmf = mf.to_gpu()
+
+    def run_once() -> dict[str, Any]:
+        extra: dict[str, Any] = {}
+        t0 = time.perf_counter()
+        if engine == "pyscf":
+            pt = dfmp2.DFMP2(mf, frozen=frozen)
+            pt.with_df = df.DF(mol, auxbasis=ri)
+            pt.kernel(with_t2=False)
+        elif engine.startswith("gpu4pyscf"):
+            from gpu4pyscf.mp import dfmp2 as gdfmp2
+
+            pt = gdfmp2.DFMP2(gmf, frozen=frozen, auxbasis=ri)
+            if engine.endswith("fp32"):
+                pt.fp_type = "FP32"
+            pt.kernel()
+            _gpu_sync()
+        else:
+            import hyperqc
+
+            pt = dfmp2.DFMP2(mf, frozen=frozen)
+            pt.with_df = df.DF(mol, auxbasis=ri)
+            pt = hyperqc.accelerate(pt, device=hq[0], precision=hq[1])
+            pt.kernel(with_t2=False)
+            extra = {"hyperqc_info": pt.hyperqc_info}
+        wall = time.perf_counter() - t0
+        return {"wall_s": wall, "energy": float(pt.e_tot), "e_corr": float(pt.e_corr),
+                "e_corr_ss": float(pt.e_corr_ss), "e_corr_os": float(pt.e_corr_os), **extra}
+    return run_once, meta
+
+
+def main(argv: Optional[list[str]] = None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("--system", required=True)
+    ap.add_argument("--basis", required=True)
+    ap.add_argument("--method", required=True, choices=METHODS)
+    ap.add_argument("--engine", required=True, choices=ENGINES)
+    ap.add_argument("--auxbasis", default=None)
+    ap.add_argument("--xc", default="b3lyp")
+    ap.add_argument("--frozen-core", action="store_true")
+    ap.add_argument("--repeats", type=int, default=3, help="warm repetitions after the cold run")
+    ap.add_argument("--max-memory-mb", type=int, default=3000)
+    ap.add_argument("--vram-limit-gb", type=float, default=None)
+    ap.add_argument("--ram-limit-gb", type=float, default=None)
+    ap.add_argument("--label", default=None, help="free-form tag stored with the record")
+    ap.add_argument("--out", default=None)
+    args = ap.parse_args(argv)
+
+    record: dict[str, Any] = {
+        "case": {"system": args.system, "basis": args.basis, "method": args.method,
+                 "engine": args.engine, "frozen_core": args.frozen_core, "label": args.label,
+                 "vram_limit_gb": args.vram_limit_gb, "ram_limit_gb": args.ram_limit_gb},
+        "env": {"OPENBLAS_CORETYPE": os.environ.get("OPENBLAS_CORETYPE"),
+                "OMP_NUM_THREADS": os.environ.get("OMP_NUM_THREADS"),
+                "HYPERQC_STOCK_BLAS": os.environ.get("HYPERQC_STOCK_BLAS")},
+        "started": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
+    }
+    status = 0
+    try:
+        from hyperqc.diagnostics.monitoring import ResourceMonitor
+
+        t_setup = time.perf_counter()
+        run_once, meta = build_case(args)
+        record["mol"] = meta
+        record["setup_s"] = time.perf_counter() - t_setup
+        record["versions"] = _versions()
+        runs = []
+        mon = ResourceMonitor(interval_s=0.1).start()
+        try:
+            for k in range(1 + max(0, args.repeats)):
+                if args.engine.startswith("hyperqc"):
+                    import hyperqc
+
+                    hyperqc.reset_profile()
+                res = run_once()
+                res["kind"] = "cold" if k == 0 else "warm"
+                runs.append(res)
+                print(f"[{args.system}/{args.basis} {args.method} {args.engine}] "
+                      f"{res['kind']:4s} {res['wall_s']:9.3f} s  E = {res['energy']:.10f}",
+                      flush=True)
+        finally:
+            record["resources"] = mon.stop().as_dict()
+        record["runs"] = runs
+        record["cold_s"] = runs[0]["wall_s"]
+        warm = [r["wall_s"] for r in runs[1:]]
+        if warm:
+            record["warm"] = {"n": len(warm), "median_s": statistics.median(warm),
+                              "min_s": min(warm), "max_s": max(warm),
+                              "mean_s": statistics.fmean(warm),
+                              "stdev_s": statistics.stdev(warm) if len(warm) > 1 else 0.0}
+        record["energy"] = runs[-1]["energy"]
+        if args.engine.startswith("hyperqc"):
+            import hyperqc
+
+            record["profile"] = hyperqc.performance_report(fmt="dict")
+    except SystemExit as exc:
+        record["error"] = str(exc)
+        status = 2
+    except BaseException as exc:  # noqa: BLE001 - recorded, the suite goes on
+        record["error"] = f"{type(exc).__name__}: {exc}"
+        record["traceback"] = traceback.format_exc()
+        status = 1
+        print(record["traceback"], file=sys.stderr)
+    record["finished"] = time.strftime("%Y-%m-%dT%H:%M:%S%z")
+    text = json.dumps(record, indent=1, default=str)
+    if args.out:
+        os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
+        with open(args.out, "w", encoding="utf-8") as fh:
+            fh.write(text)
+    else:
+        print(text)
+    return status
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

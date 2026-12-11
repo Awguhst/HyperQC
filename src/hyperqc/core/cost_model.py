@@ -63,6 +63,9 @@ class CostModel:
         #: hybrid execution must beat the best single device by this factor,
         #: otherwise the extra complexity/variance is not worth it
         self.hybrid_min_gain = 1.08
+        #: online learning guards, see :meth:`observe`
+        self.observe_min_s = 0.02
+        self.correction_bounds = (0.25, 4.0)
 
     # ------------------------------------------------------------- primitives
     def _corr(self, kind: str, device: str, dtype: Any) -> float:
@@ -106,6 +109,12 @@ class CostModel:
         if t is None:
             t = 5e-5 + nbytes / (3.0 * 2**30)
         return t
+
+    def transfer_bandwidth(self, direction: str, pinned: bool = False) -> float:
+        """Sustained transfer bandwidth in bytes/s."""
+        entry = self.cal.transfer.get(
+            f"{direction}:{'pinned' if pinned else 'pageable'}") if self.cal else None
+        return (entry["gib_per_s"] if entry else 3.0) * 2**30
 
     def memcpy_time(self, device: str, nbytes: float) -> float:
         """Time to stream ``nbytes`` through memory once (transpose, elementwise)."""
@@ -167,10 +176,14 @@ class CostModel:
         details["gpu_rate_gflops"] = r_g / 1e9
 
         def eff_rate(rate: float, bytes_per_unit: float, direction: str) -> float:
-            """Compute rate limited by an overlapped per-slice transfer."""
+            """Compute rate limited by an overlapped per-slice transfer.
+
+            Units are single rows but are moved in large blocks, so only the
+            bandwidth term applies (the per-call latency is amortised).
+            """
             if bytes_per_unit <= 0:
                 return rate
-            t_unit = self.transfer_time(direction, bytes_per_unit, pinned)
+            t_unit = bytes_per_unit / self.transfer_bandwidth(direction, pinned)
             return self.pipeline_rate(rate, unit_flops / t_unit)
 
         g_eff = eff_rate(eff_rate(r_g, gpu_bytes_h2d_per_unit, "h2d"), gpu_bytes_d2h_per_unit, "d2h")
@@ -199,16 +212,30 @@ class CostModel:
     # ---------------------------------------------------------------- learning
     def observe(self, kind: str, device: str, dtype: Any, predicted_s: float,
                 actual_s: float, weight: float = 0.3) -> None:
-        """Feed back a measurement (EWMA of actual/predicted, clamped)."""
-        if predicted_s <= 0 or actual_s <= 0:
+        """Feed back a measurement (bounded EWMA of actual/predicted).
+
+        Three guards keep one-off effects out of the model -- an unguarded
+        version of this learner once slowed the modelled GPU rate by 3000x
+        after a handful of tiny contractions whose wall time was all first-call
+        kernel compilation and launch latency:
+
+        * operations predicted to take less than ``observe_min_s`` teach
+          nothing about throughput and are ignored;
+        * a single observation moves the factor by at most 2x;
+        * the accumulated factor stays within ``correction_bounds`` of the
+          calibration (a larger discrepancy means the calibration is stale and
+          should be re-run, not papered over).
+        """
+        if predicted_s < self.observe_min_s or actual_s <= 0:
             return
         key = (kind, device, np.dtype(dtype).name)
-        ratio = min(20.0, max(0.05, actual_s / predicted_s))
+        ratio = min(2.0, max(0.5, actual_s / predicted_s))
+        lo, hi = self.correction_bounds
         with self._lock:
             old = self._correction.get(key, 1.0)
             # the stored value multiplies *uncorrected* predictions
             target = old * ratio
-            self._correction[key] = (1.0 - weight) * old + weight * target
+            self._correction[key] = min(hi, max(lo, (1.0 - weight) * old + weight * target))
             self._samples[key] = self._samples.get(key, 0) + 1
 
     def corrections(self) -> dict[str, dict[str, float]]:

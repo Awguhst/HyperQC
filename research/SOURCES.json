@@ -1,0 +1,1198 @@
+{
+  "generated": "2026-12-11",
+  "papers": [
+    {
+      "id": "wu2024_gpu4pyscf",
+      "title": "Enhancing GPU-acceleration in the Python-based Simulations of Chemistry Framework",
+      "authors": [
+        "Xiaojie Wu",
+        "Qiming Sun",
+        "Zhichen Pu",
+        "Tianze Zheng",
+        "Wenzhi Ma",
+        "Wen Yan",
+        "Xia Yu",
+        "Zhengxiao Wu",
+        "Mian Huo",
+        "Xiang Li",
+        "Weiluo Ren",
+        "Sheng Gong",
+        "Yumin Zhang",
+        "Weihao Gao"
+      ],
+      "year": 2024,
+      "venue": "WIREs Computational Molecular Science, 15(2), e70008 (2025); arXiv:2404.09452 (2024)",
+      "arxiv_id": "2404.09452",
+      "doi": "10.1002/wcms.70008",
+      "url": "https://arxiv.org/abs/2404.09452",
+      "pdf_url": "https://arxiv.org/pdf/2404.09452",
+      "pdf": "papers/wu2024_gpu4pyscf.pdf",
+      "sha256": "be61ed6744fa796b9dde08cf44e057fca77d9f77126a0e292e8b34ff44400b63",
+      "access": "arxiv",
+      "license": "http://creativecommons.org/licenses/by-nc-nd/4.0/",
+      "downloaded": "2026-12-11",
+      "verified_via": "arxiv-api+crossref",
+      "topics": [
+        "GPU-accelerated quantum chemistry",
+        "HF/DFT on GPUs",
+        "Density fitting / Cholesky",
+        "PySCF and libcint"
+      ],
+      "relevance": "The GPU4PySCF v1.0 paper: density-fitted DFT/gradients/Hessians on CuPy, benchmarked on A100-80G cards (about 20-30x over 32 CPU cores). It is the baseline HyperQC layers on, states that host memory and CPU-GPU bandwidth are the bottlenecks, and lists mixed precision only as future work."
+    },
+    {
+      "id": "li2024_gpu4pyscf-intro",
+      "title": "Introducing GPU-acceleration into the Python-based Simulations of Chemistry Framework",
+      "authors": [
+        "Rui Li",
+        "Qiming Sun",
+        "Xing Zhang",
+        "Garnet Kin-Lic Chan"
+      ],
+      "year": 2024,
+      "venue": "The Journal of Physical Chemistry A, 129(5), 1459-1468 (2025); arXiv:2407.09700 (2024)",
+      "arxiv_id": "2407.09700",
+      "doi": "10.1021/acs.jpca.4c05876",
+      "url": "https://arxiv.org/abs/2407.09700",
+      "pdf_url": "https://arxiv.org/pdf/2407.09700",
+      "pdf": "papers/li2024_gpu4pyscf-intro.pdf",
+      "sha256": "4424b9091865613c953bf7b9073f1dfc3fbb2ed0f13e8cb5e45a5055185f4336",
+      "access": "arxiv",
+      "license": "http://arxiv.org/licenses/nonexclusive-distrib/1.0/",
+      "downloaded": "2026-12-11",
+      "verified_via": "arxiv-api+crossref",
+      "topics": [
+        "GPU-accelerated quantum chemistry",
+        "HF/DFT on GPUs",
+        "PySCF and libcint",
+        "Performance modelling and autotuning"
+      ],
+      "relevance": "Describes the Rys-quadrature ERI and direct J/K kernels of GPU4PySCF and analyses them with a Roofline model on an A100 (peak FP64 9.7 TFLOP/s, machine balance 6.1 FLOP/byte). Shows how to classify integral kernels as compute- or memory-bound, which HyperQC's cost model must redo for a GPU whose FP64 peak is roughly two orders of magnitude lower."
+    },
+    {
+      "id": "pu2025_pyscf-modern-hardware",
+      "title": "Enhancing PySCF-based Quantum Chemistry Simulations with Modern Hardware, Algorithms, and Python Tools",
+      "authors": [
+        "Zhichen Pu",
+        "Qiming Sun"
+      ],
+      "year": 2025,
+      "venue": "APL Computational Physics, 1(1), 016101 (2025); arXiv:2506.06661 (2025)",
+      "arxiv_id": "2506.06661",
+      "doi": "10.1063/5.0285025",
+      "url": "https://arxiv.org/abs/2506.06661",
+      "pdf_url": "https://arxiv.org/pdf/2506.06661",
+      "pdf": "papers/pu2025_pyscf-modern-hardware.pdf",
+      "sha256": "182c93d84257f1237e1244909e73538499c3e5a73ec8a938002220eba3a1d512",
+      "access": "arxiv",
+      "license": "http://creativecommons.org/licenses/by/4.0/",
+      "downloaded": "2026-12-11",
+      "verified_via": "arxiv-api+crossref",
+      "topics": [
+        "PySCF and libcint",
+        "GPU-accelerated quantum chemistry",
+        "Density fitting / Cholesky"
+      ],
+      "relevance": "Practical guide by GPU4PySCF developers to when GPU modules, SOSCF, multigrid and density fitting pay off in PySCF workflows. Useful as the upstream view of recommended algorithm choices that an adaptive selector should reproduce or beat."
+    },
+    {
+      "id": "sun2014_libcint",
+      "title": "Libcint: An efficient general integral library for Gaussian basis functions",
+      "authors": [
+        "Qiming Sun"
+      ],
+      "year": 2014,
+      "venue": "Journal of Computational Chemistry, 36(22), 1664-1671 (2015); arXiv:1412.0649 (2014)",
+      "arxiv_id": "1412.0649",
+      "doi": "10.1002/jcc.23981",
+      "url": "https://arxiv.org/abs/1412.0649",
+      "pdf_url": "https://arxiv.org/pdf/1412.0649",
+      "pdf": "papers/sun2014_libcint.pdf",
+      "sha256": "60b10822a5f7af4f287df5deeba601a19560fc69a7fad72ec94a83bd7d391329",
+      "access": "arxiv",
+      "license": "http://arxiv.org/licenses/nonexclusive-distrib/1.0/",
+      "downloaded": "2026-12-11",
+      "verified_via": "arxiv-api+crossref",
+      "topics": [
+        "PySCF and libcint"
+      ],
+      "relevance": "Defines the CPU integral engine PySCF uses; reports 7.9 GB/s integral throughput on a 20-core node. On the 4-core dev machine libcint is the CPU-side producer of 3-centre integrals that any hybrid DF build has to schedule against GPU contraction."
+    },
+    {
+      "id": "sun2020_pyscf-recent",
+      "title": "Recent developments in the PySCF program package",
+      "authors": [
+        "Qiming Sun",
+        "Xing Zhang",
+        "Samragni Banerjee",
+        "Peng Bao",
+        "Marc Barbry",
+        "Nick S. Blunt",
+        "Nikolay A. Bogdanov",
+        "George H. Booth",
+        "Jia Chen",
+        "Zhi-Hao Cui",
+        "Janus Juul Eriksen",
+        "Yang Gao",
+        "Sheng Guo",
+        "Jan Hermann",
+        "Matthew R. Hermes",
+        "Kevin Koh",
+        "Peter Koval",
+        "Susi Lehtola",
+        "Zhendong Li",
+        "Junzi Liu",
+        "Narbe Mardirossian",
+        "James D. McClain",
+        "Mario Motta",
+        "Bastien Mussard",
+        "Hung Q. Pham",
+        "Artem Pulkin",
+        "Wirawan Purwanto",
+        "Paul J. Robinson",
+        "Enrico Ronca",
+        "Elvira Sayfutyarova",
+        "Maximilian Scheurer",
+        "Henry F. Schurkus",
+        "James E. T. Smith",
+        "Chong Sun",
+        "Shi-Ning Sun",
+        "Shiv Upadhyay",
+        "Lucas K. Wagner",
+        "Xiao Wang",
+        "Alec White",
+        "James Daniel Whitfield",
+        "Mark J. Williamson",
+        "Sebastian Wouters",
+        "Jun Yang",
+        "Jason M. Yu",
+        "Tianyu Zhu",
+        "Timothy C. Berkelbach",
+        "Sandeep Sharma",
+        "Alexander Sokolov",
+        "Garnet Kin-Lic Chan"
+      ],
+      "year": 2020,
+      "venue": "The Journal of Chemical Physics, 153(2), 024109 (2020); arXiv:2002.12531 (2020)",
+      "arxiv_id": "2002.12531",
+      "doi": "10.1063/5.0006074",
+      "url": "https://arxiv.org/abs/2002.12531",
+      "pdf_url": "https://arxiv.org/pdf/2002.12531",
+      "pdf": "papers/sun2020_pyscf-recent.pdf",
+      "sha256": "a7ef9a031a4c089ab8fc8f5b1b7b4adda23f67943cc88420547fc1af792bc517",
+      "access": "arxiv",
+      "license": "http://arxiv.org/licenses/nonexclusive-distrib/1.0/",
+      "downloaded": "2026-12-11",
+      "verified_via": "arxiv-api+crossref",
+      "topics": [
+        "PySCF and libcint",
+        "Density fitting / Cholesky"
+      ],
+      "relevance": "Canonical description of PySCF's architecture, density-fitting modules and extension points. Required reading for deciding where a runtime can intercept J/K builds and tensor contractions without forking PySCF."
+    },
+    {
+      "id": "palethorpe2024_fock-gpu-clusters",
+      "title": "Advanced Techniques for High-Performance Fock Matrix Construction on GPU Clusters",
+      "authors": [
+        "Elise Palethorpe",
+        "Ryan Stocks",
+        "Giuseppe M. J. Barca"
+      ],
+      "year": 2024,
+      "venue": "Journal of Chemical Theory and Computation, 20(23), 10424-10442 (2024); arXiv:2407.21445 (2024)",
+      "arxiv_id": "2407.21445",
+      "doi": "10.1021/acs.jctc.4c00994",
+      "url": "https://arxiv.org/abs/2407.21445",
+      "pdf_url": "https://arxiv.org/pdf/2407.21445",
+      "pdf": "papers/palethorpe2024_fock-gpu-clusters.pdf",
+      "sha256": "57fe797149fdfee0c382b98f0b2df4d6bcf1dca7672ef78e55b21fd1638d2ae2",
+      "access": "arxiv",
+      "license": "http://creativecommons.org/licenses/by-nc-nd/4.0/",
+      "downloaded": "2026-12-11",
+      "verified_via": "arxiv-api+crossref",
+      "topics": [
+        "HF/DFT on GPUs",
+        "GPU-accelerated quantum chemistry",
+        "Integral screening and sparsity"
+      ],
+      "relevance": "State-of-the-art direct Fock builds on A100 GPUs (EXESS), reported 5.2x faster on average than GPU4PySCF for double-zeta bases. Sets the performance ceiling for integral-direct GPU SCF and documents the screening and sparsity techniques responsible."
+    },
+    {
+      "id": "asadchev2012_hybrid-cpu-gpu-hf",
+      "title": "New Multithreaded Hybrid CPU/GPU Approach to Hartree–Fock",
+      "authors": [
+        "Andrey Asadchev",
+        "Mark S. Gordon"
+      ],
+      "year": 2012,
+      "venue": "Journal of Chemical Theory and Computation, 8(11), 4166-4176 (2012)",
+      "arxiv_id": null,
+      "doi": "10.1021/ct300526w",
+      "url": "https://doi.org/10.1021/ct300526w",
+      "pdf_url": "https://dr.lib.iastate.edu/server/api/core/bitstreams/6dd2ba8d-bdf2-438e-a4b9-7af23635c46a/content",
+      "pdf": "papers/asadchev2012_hybrid-cpu-gpu-hf.pdf",
+      "sha256": "4489d2ebc35b0f9fa88115c95ded6ed2f3393864a6b9f084cce4b23923bbb975",
+      "access": "open-access",
+      "license": "unknown (author manuscript in Iowa State University Digital Repository)",
+      "downloaded": "2026-12-11",
+      "verified_via": "crossref",
+      "topics": [
+        "HF/DFT on GPUs",
+        "Heterogeneous CPU-GPU runtimes"
+      ],
+      "relevance": "Early multithreaded hybrid CPU/GPU Hartree-Fock with a rewritten Rys-quadrature library; the GPU HF code is about 17.5x faster than the corresponding C++ CPU code (abstract). Precedent for CPU threads and a GPU sharing one Fock build.",
+      "note": "Downloaded file is the copy in the Iowa State University Digital Repository (located via OpenAlex); the JCTC version of record is subscription."
+    },
+    {
+      "id": "qi2023_hybrid-cpu-gpu-hf",
+      "title": "A hybrid CPU/GPU method for Hartree–Fock self-consistent-field calculation",
+      "authors": [
+        "Ji Qi",
+        "Yingfeng Zhang",
+        "Minghui Yang"
+      ],
+      "year": 2023,
+      "venue": "The Journal of Chemical Physics, 159(10), 104101 (2023)",
+      "arxiv_id": null,
+      "doi": "10.1063/5.0156934",
+      "url": "https://doi.org/10.1063/5.0156934",
+      "pdf_url": null,
+      "pdf": null,
+      "sha256": null,
+      "access": "paywalled",
+      "license": "unknown",
+      "downloaded": null,
+      "verified_via": "crossref",
+      "topics": [
+        "HF/DFT on GPUs",
+        "Heterogeneous CPU-GPU runtimes"
+      ],
+      "relevance": "Double-ended task queue: GPUs take low-angular-momentum ERI classes from the front, CPUs take high-angular-momentum classes from the back. The abstract reports hybrid beats GPU-only with a single GPU and that the advantage shrinks with more GPUs - the closest published analogue of HyperQC's single-GPU regime.",
+      "note": "Abstract read via Crossref only; full text not obtained."
+    },
+    {
+      "id": "folkestad2018_cholesky-eri",
+      "title": "An efficient algorithm for Cholesky decomposition of electron repulsion integrals",
+      "authors": [
+        "Sarai D. Folkestad",
+        "Eirik F. Kjønstad",
+        "Henrik Koch"
+      ],
+      "year": 2018,
+      "venue": "The Journal of Chemical Physics, 150(19), 194112 (2019); arXiv:1811.12890 (2018)",
+      "arxiv_id": "1811.12890",
+      "doi": "10.1063/1.5083802",
+      "url": "https://arxiv.org/abs/1811.12890",
+      "pdf_url": "https://arxiv.org/pdf/1811.12890",
+      "pdf": "papers/folkestad2018_cholesky-eri.pdf",
+      "sha256": "c730c18ee5c46c73fd602a443d3d17393d379e7580287e4235aff59ac5f2d2b0",
+      "access": "arxiv",
+      "license": "http://arxiv.org/licenses/nonexclusive-distrib/1.0/",
+      "downloaded": "2026-12-11",
+      "verified_via": "arxiv-api+crossref",
+      "topics": [
+        "Density fitting / Cholesky",
+        "Tensor decomposition / compression"
+      ],
+      "relevance": "Two-step Cholesky decomposition of ERIs (determine the pivot basis first, build vectors afterwards) with partitioning that cuts memory. Relevant as a memory-bounded alternative to pre-optimised auxiliary bases when 16 GB of host RAM limits the 3-index tensor."
+    },
+    {
+      "id": "huang2026_df-adaptive-precision-int8",
+      "title": "Accelerating Density Fitting with Adaptive-precision and 8-bit Integer on AI Accelerators",
+      "authors": [
+        "Hua Huang",
+        "Wenkai Shao",
+        "Jeff Hammond"
+      ],
+      "year": 2026,
+      "venue": "The Journal of Physical Chemistry A, 130(17), 3483-3493 (2026); arXiv:2601.08077 (2026)",
+      "arxiv_id": "2601.08077",
+      "doi": "10.1021/acs.jpca.6c00225",
+      "url": "https://arxiv.org/abs/2601.08077",
+      "pdf_url": "https://arxiv.org/pdf/2601.08077",
+      "pdf": "papers/huang2026_df-adaptive-precision-int8.pdf",
+      "sha256": "d2256dd077a76fbfed78e4b7d91eabf63c4d918bf28d26b41453ec7c7edf1ced",
+      "access": "arxiv",
+      "license": "http://arxiv.org/licenses/nonexclusive-distrib/1.0/",
+      "downloaded": "2026-12-11",
+      "verified_via": "arxiv-api+crossref",
+      "topics": [
+        "Density fitting / Cholesky",
+        "Mixed/single-precision quantum chemistry",
+        "HF/DFT on GPUs",
+        "Mixed-precision linear algebra"
+      ],
+      "relevance": "Adaptive-precision DF-K builds inside GPU4PySCF using INT8-emulated FP64 GEMM on Tensor Cores, with the emulation level tied to the SCF energy change; up to 204% faster on an RTX 4090 with converged energies within 1e-7 Eh of FP64. The most directly transferable published design for a consumer GPU with weak FP64."
+    },
+    {
+      "id": "eriksen2016_mixed-precision-openacc",
+      "title": "Efficient and portable acceleration of quantum chemical many-body methods in mixed floating point precision using OpenACC compiler directives",
+      "authors": [
+        "Janus Juul Eriksen"
+      ],
+      "year": 2016,
+      "venue": "Molecular Physics, 115(17-18), 2086-2101 (2017); arXiv:1609.08094 (2016)",
+      "arxiv_id": "1609.08094",
+      "doi": "10.1080/00268976.2016.1271155",
+      "url": "https://arxiv.org/abs/1609.08094",
+      "pdf_url": "https://arxiv.org/pdf/1609.08094",
+      "pdf": "papers/eriksen2016_mixed-precision-openacc.pdf",
+      "sha256": "0ff04ad7bae9840b2e7fdc56c40d7ae19a392b908709bb5eaa1ee5a03c13a289",
+      "access": "arxiv",
+      "license": "http://arxiv.org/licenses/nonexclusive-distrib/1.0/",
+      "downloaded": "2026-12-11",
+      "verified_via": "arxiv-api+crossref",
+      "topics": [
+        "GPU MP2 / RI-MP2",
+        "GPU coupled cluster",
+        "Mixed/single-precision quantum chemistry",
+        "Heterogeneous CPU-GPU runtimes"
+      ],
+      "relevance": "RI-MP2 and (T) kernels offloaded with OpenACC in double and mixed precision, with CPU cores and GPUs sharing tasks through a dynamic schedule and host RAM (not VRAM) setting the size limit. Reports single-precision errors of order 1e-6 a.u. and that hybrid CPU+GPU schemes are always faster than GPU-only."
+    },
+    {
+      "id": "olivaresamaya2010_mixed-precision-rimp2",
+      "title": "Accelerating Correlated Quantum Chemistry Calculations Using Graphical Processing Units and a Mixed Precision Matrix Multiplication Library",
+      "authors": [
+        "Roberto Olivares-Amaya",
+        "Mark A. Watson",
+        "Richard G. Edgar",
+        "Leslie Vogt",
+        "Yihan Shao",
+        "Alán Aspuru-Guzik"
+      ],
+      "year": 2010,
+      "venue": "Journal of Chemical Theory and Computation, 6(1), 135-144 (2010)",
+      "arxiv_id": null,
+      "doi": "10.1021/ct900543q",
+      "url": "https://doi.org/10.1021/ct900543q",
+      "pdf_url": null,
+      "pdf": null,
+      "sha256": null,
+      "access": "paywalled",
+      "license": "unknown",
+      "downloaded": null,
+      "verified_via": "crossref",
+      "topics": [
+        "GPU MP2 / RI-MP2",
+        "Mixed/single-precision quantum chemistry"
+      ],
+      "relevance": "Per its title, GPU-accelerated correlated calculations using a mixed-precision matrix-multiplication library; huang2026_df-adaptive-precision-int8 summarises it as exploring single- and mixed-precision GEMM for MP2 contractions. The historical root of FP32-plus-correction GEMM for correlation energies.",
+      "note": "Metadata only. A submitted version is listed in Harvard DASH (urn-3:HUL.InstRepos:5344469) but the repository refused the scripted request (HTTP 429); no abstract in Crossref, so no claims are drawn from it in the review."
+    },
+    {
+      "id": "stocks2024_mp2-aimd-exascale",
+      "title": "Breaking the Million-Electron and 1 EFLOP/s Barriers: Biomolecular-Scale Ab Initio Molecular Dynamics Using MP2 Potentials",
+      "authors": [
+        "Ryan Stocks",
+        "Jorge L. Galvez Vallejo",
+        "Fiona C. Y. Yu",
+        "Calum Snowdon",
+        "Elise Palethorpe",
+        "Jakub Kurzak",
+        "Dmytro Bykov",
+        "Giuseppe M. J. Barca"
+      ],
+      "year": 2024,
+      "venue": "SC24: International Conference for High Performance Computing, Networking, Storage and Analysis, 1-12 (2024); arXiv:2410.21888 (2024)",
+      "arxiv_id": "2410.21888",
+      "doi": "10.1109/sc41406.2024.00015",
+      "url": "https://arxiv.org/abs/2410.21888",
+      "pdf_url": "https://arxiv.org/pdf/2410.21888",
+      "pdf": "papers/stocks2024_mp2-aimd-exascale.pdf",
+      "sha256": "6a18d3d037cd7f95f93a6d1d217669f36a066c809eef8faeb107c1ca75daa577",
+      "access": "arxiv",
+      "license": "http://creativecommons.org/licenses/by-nc-nd/4.0/",
+      "downloaded": "2026-12-11",
+      "verified_via": "arxiv-api+crossref",
+      "topics": [
+        "GPU MP2 / RI-MP2",
+        "Density fitting / Cholesky"
+      ],
+      "relevance": "Current high end of GPU RI-HF/RI-MP2 (Barca group, Frontier): RI is used specifically to remove four-centre integrals and reach near-peak FP64 GEMM rates. Confirms that RI-MP2 reduces to GEMM-bound work, which is the regime where a 6 GB card is limited by FP64 throughput rather than by algorithms."
+    },
+    {
+      "id": "deprince2011_ccd-gpu",
+      "title": "Coupled Cluster Theory on Graphics Processing Units I. The Coupled Cluster Doubles Method",
+      "authors": [
+        "A. Eugene DePrince",
+        "Jeff R. Hammond"
+      ],
+      "year": 2011,
+      "venue": "Journal of Chemical Theory and Computation, 7(5), 1287-1295 (2011)",
+      "arxiv_id": null,
+      "doi": "10.1021/ct100584w",
+      "url": "https://doi.org/10.1021/ct100584w",
+      "pdf_url": "https://www.osti.gov/servlets/purl/1073591",
+      "pdf": "papers/deprince2011_ccd-gpu.pdf",
+      "sha256": "94c7d941db693cef8544f76856e79deec5b9406aca817989dd01449cf544e062",
+      "access": "open-access",
+      "license": "unknown (accepted manuscript via US DOE OSTI)",
+      "downloaded": "2026-12-11",
+      "verified_via": "crossref",
+      "topics": [
+        "GPU coupled cluster",
+        "Mixed/single-precision quantum chemistry"
+      ],
+      "relevance": "First GPU CCD: 4-5x over a multithreaded CPU code in double precision, single-precision energy errors of 1e-6 to 1e-5 Eh, and a converge-in-FP32-then-one-FP64-iteration scheme. The simplest validated mixed-precision recipe for iterative CC on a GPU.",
+      "note": "Downloaded file is the manuscript deposited at US DOE OSTI (purl 1073591), not the JCTC version of record; open-access status taken from OpenAlex."
+    },
+    {
+      "id": "deprince2014_df-ccsd-gpu",
+      "title": "Density-fitted singles and doubles coupled cluster on graphics processing units",
+      "authors": [
+        "A. Eugene DePrince,",
+        "Matthew R. Kennedy",
+        "Bobby G. Sumpter",
+        "C. David Sherrill"
+      ],
+      "year": 2014,
+      "venue": "Molecular Physics, 112(5-6), 844-852 (2014)",
+      "arxiv_id": null,
+      "doi": "10.1080/00268976.2013.874599",
+      "url": "https://doi.org/10.1080/00268976.2013.874599",
+      "pdf_url": null,
+      "pdf": null,
+      "sha256": null,
+      "access": "paywalled",
+      "license": "unknown",
+      "downloaded": null,
+      "verified_via": "crossref",
+      "topics": [
+        "GPU coupled cluster",
+        "Density fitting / Cholesky"
+      ],
+      "relevance": "Per its title, density-fitted CCSD on GPUs. Catalogued as the DF-CCSD GPU reference: DF is what makes CCSD integrals small enough to consider for limited VRAM, so this is the paper to read before choosing which CCSD terms to offload.",
+      "note": "Metadata only; no abstract in Crossref, so no quantitative claims are drawn from it in the review."
+    },
+    {
+      "id": "kaliman2017_libxm-tensor-contractions",
+      "title": "New algorithm for tensor contractions on multi-core CPUs, GPUs, and accelerators enables CCSD and EOM-CCSD calculations with over 1000 basis functions on a single compute node",
+      "authors": [
+        "Ilya A. Kaliman",
+        "Anna I. Krylov"
+      ],
+      "year": 2017,
+      "venue": "Journal of Computational Chemistry, 38(11), 842-853 (2017)",
+      "arxiv_id": null,
+      "doi": "10.1002/jcc.24713",
+      "url": "https://doi.org/10.1002/jcc.24713",
+      "pdf_url": null,
+      "pdf": null,
+      "sha256": null,
+      "access": "paywalled",
+      "license": "unknown",
+      "downloaded": null,
+      "verified_via": "crossref",
+      "topics": [
+        "GPU coupled cluster",
+        "Out-of-core and GPU memory management",
+        "Tensor contraction engines"
+      ],
+      "relevance": "Per its title, a tensor-contraction algorithm for multicore CPUs, GPUs and accelerators that enables CCSD and EOM-CCSD with more than 1000 basis functions on a single node. Catalogued as the nearest published precedent for single-node, memory-bounded CC; must be read before designing HyperQC's out-of-core contraction path.",
+      "note": "Metadata only (paywalled, no abstract in Crossref, no open copy found); nothing beyond the title is claimed in the review."
+    },
+    {
+      "id": "kriebel2023_pythonic-cc-gpu",
+      "title": "Accelerating Pythonic coupled cluster implementations: a comparison between CPUs and GPUs",
+      "authors": [
+        "Maximilian H. Kriebel",
+        "Paweł Tecmer",
+        "Marta Gałyńska",
+        "Aleksandra Leszczyk",
+        "Katharina Boguslawski"
+      ],
+      "year": 2023,
+      "venue": "Journal of Chemical Theory and Computation, 20(3), 1130-1142 (2024); arXiv:2310.04559 (2023)",
+      "arxiv_id": "2310.04559",
+      "doi": "10.1021/acs.jctc.3c01110",
+      "url": "https://arxiv.org/abs/2310.04559",
+      "pdf_url": "https://arxiv.org/pdf/2310.04559",
+      "pdf": "papers/kriebel2023_pythonic-cc-gpu.pdf",
+      "sha256": "61ce5f2ed9609967fc216c13e0b1d2a7b23a501506fd64bb831e141594e200d1",
+      "access": "arxiv",
+      "license": "http://arxiv.org/licenses/nonexclusive-distrib/1.0/",
+      "downloaded": "2026-12-11",
+      "verified_via": "arxiv-api+crossref",
+      "topics": [
+        "GPU coupled cluster",
+        "Tensor contraction engines",
+        "Out-of-core and GPU memory management"
+      ],
+      "relevance": "Cholesky-based CCSD-type contractions offloaded from Python with CuPy (PyBEST), batched because of VRAM limits; up to 16x on bottleneck contractions on a 32 GB V100S versus 36 CPU cores. Same software stack (NumPy/CuPy, tensordot/einsum) and the same batching problem HyperQC faces, at five times the VRAM."
+    },
+    {
+      "id": "pokhilko2018_single-precision-cc",
+      "title": "Double Precision Is Not Needed for Many-Body Calculations: Emergent Conventional Wisdom",
+      "authors": [
+        "Pavel Pokhilko",
+        "Evgeny Epifanovsky",
+        "Anna I. Krylov"
+      ],
+      "year": 2018,
+      "venue": "Journal of Chemical Theory and Computation, 14(8), 4088-4096 (2018)",
+      "arxiv_id": null,
+      "doi": "10.1021/acs.jctc.8b00321",
+      "url": "https://doi.org/10.1021/acs.jctc.8b00321",
+      "pdf_url": null,
+      "pdf": null,
+      "sha256": null,
+      "access": "open-access",
+      "license": "CC BY 4.0 (ChemRxiv preprint); version of record is subscription",
+      "downloaded": null,
+      "verified_via": "crossref+crossref-preprint-record(10.26434/chemrxiv.6104804.v1)",
+      "topics": [
+        "Mixed/single-precision quantum chemistry",
+        "GPU coupled cluster",
+        "Numerical stability"
+      ],
+      "relevance": "Single-precision CCSD and EOM-CCSD (canonical and CD/RI): the abstract reports insignificant accuracy loss and optional double-precision clean-up iterations that recover FP64 results. The main justification for running correlated iterations in FP32 on a GPU whose FP32:FP64 throughput ratio is about 30:1.",
+      "note": "PDF not downloaded: the JCTC version of record is paywalled and ChemRxiv (preprint doi:10.26434/chemrxiv.6104804.v1, titled '...: New Conventional Wisdom') refused scripted requests (HTTP 403). Claims in the review rest on the preprint abstract as returned by Crossref."
+    },
+    {
+      "id": "vysotskiy2011_single-precision-correlation",
+      "title": "Accurate Quantum Chemistry in Single Precision Arithmetic: Correlation Energy",
+      "authors": [
+        "Victor P. Vysotskiy",
+        "Lorenz S. Cederbaum"
+      ],
+      "year": 2011,
+      "venue": "Journal of Chemical Theory and Computation, 7(2), 320-326 (2011)",
+      "arxiv_id": null,
+      "doi": "10.1021/ct100533u",
+      "url": "https://doi.org/10.1021/ct100533u",
+      "pdf_url": null,
+      "pdf": null,
+      "sha256": null,
+      "access": "paywalled",
+      "license": "unknown",
+      "downloaded": null,
+      "verified_via": "crossref",
+      "topics": [
+        "Mixed/single-precision quantum chemistry",
+        "Numerical stability"
+      ],
+      "relevance": "Per its title, correlation energies computed accurately in single-precision arithmetic. Catalogued as the early reference for FP32 correlated methods alongside pokhilko2018_single-precision-cc.",
+      "note": "Metadata only; no abstract in Crossref, so no quantitative claims are drawn from it in the review."
+    },
+    {
+      "id": "luehr2011_dynamic-precision-eri",
+      "title": "Dynamic Precision for Electron Repulsion Integral Evaluation on Graphical Processing Units (GPUs)",
+      "authors": [
+        "Nathan Luehr",
+        "Ivan S. Ufimtsev",
+        "Todd J. Martínez"
+      ],
+      "year": 2011,
+      "venue": "Journal of Chemical Theory and Computation, 7(4), 949-954 (2011)",
+      "arxiv_id": null,
+      "doi": "10.1021/ct100701w",
+      "url": "https://doi.org/10.1021/ct100701w",
+      "pdf_url": null,
+      "pdf": null,
+      "sha256": null,
+      "access": "paywalled",
+      "license": "unknown",
+      "downloaded": null,
+      "verified_via": "crossref",
+      "topics": [
+        "Mixed/single-precision quantum chemistry",
+        "HF/DFT on GPUs",
+        "Integral screening and sparsity"
+      ],
+      "relevance": "Dynamic precision for GPU ERI evaluation. As summarised by wu2024_gpu4pyscf, Schwarz-type error estimates decide where single precision is safe in direct SCF. Conceptual model for a precision controller driven by integral bounds and SCF progress.",
+      "note": "Metadata only; described here from its title and from how wu2024_gpu4pyscf and huang2026_df-adaptive-precision-int8 summarise it."
+    },
+    {
+      "id": "laqua2021_mixed-precision-snk",
+      "title": "Accelerating seminumerical Fock-exchange calculations using mixed single- and double-precision arithmethic",
+      "authors": [
+        "Henryk Laqua",
+        "Jörg Kussmann",
+        "Christian Ochsenfeld"
+      ],
+      "year": 2021,
+      "venue": "The Journal of Chemical Physics, 154(21), 214116 (2021)",
+      "arxiv_id": null,
+      "doi": "10.1063/5.0045084",
+      "url": "https://doi.org/10.1063/5.0045084",
+      "pdf_url": null,
+      "pdf": null,
+      "sha256": null,
+      "access": "open-access",
+      "license": "CC BY 4.0",
+      "downloaded": null,
+      "verified_via": "crossref",
+      "topics": [
+        "Mixed/single-precision quantum chemistry",
+        "HF/DFT on GPUs"
+      ],
+      "relevance": "Mixed FP32/FP64 seminumerical exchange: pure-FP32 exchange builds during the SCF plus one mixed-precision build give a maximum error of 1.8 micro-Eh and 4-7x whole-SCF speedups on a GTX 1080 Ti gaming GPU (abstract). Direct evidence for FP32-dominant SCF on consumer hardware.",
+      "note": "PDF not downloaded: the article is CC BY at AIP but the publisher refused scripted requests (HTTP 403). Claims rest on the abstract as returned by Crossref."
+    },
+    {
+      "id": "kawai2026_openmx-gemmul8",
+      "title": "GPU acceleration of the numerical-atomic-orbital DFT code OpenMX with GEMMul8: performance and numerical agreement on consumer and HPC GPUs",
+      "authors": [
+        "Hiroyuki Kawai",
+        "Taisuke Ozaki",
+        "Yoshiaki Ōno"
+      ],
+      "year": 2026,
+      "venue": "arXiv:2611.11860 (2026)",
+      "arxiv_id": "2611.11860",
+      "doi": null,
+      "url": "https://arxiv.org/abs/2611.11860",
+      "pdf_url": "https://arxiv.org/pdf/2611.11860",
+      "pdf": "papers/kawai2026_openmx-gemmul8.pdf",
+      "sha256": "d16068ce7cd5bf676f763c4cd9f32c5bd913a76bd790734a9153728d49f7f103",
+      "access": "arxiv",
+      "license": "http://arxiv.org/licenses/nonexclusive-distrib/1.0/",
+      "downloaded": "2026-12-11",
+      "verified_via": "arxiv-api",
+      "topics": [
+        "Mixed/single-precision quantum chemistry",
+        "Mixed-precision linear algebra",
+        "GPU-accelerated quantum chemistry"
+      ],
+      "relevance": "FP64 GEMM emulated on INT8 Tensor Cores (GEMMul8) inside a production DFT code on a consumer RTX 5080 versus an H100: emulation is 6.6-18.6x faster than cuBLAS DGEMM on the consumer card but not on the H100, with total-energy differences of at most 2e-12 Ha. Shows the emulated-FP64 route is real on consumer GPUs and that its VRAM workspace needs a fallback path."
+    },
+    {
+      "id": "higham2022_mixed-precision-nla",
+      "title": "Mixed precision algorithms in numerical linear algebra",
+      "authors": [
+        "Nicholas J. Higham",
+        "Theo Mary"
+      ],
+      "year": 2022,
+      "venue": "Acta Numerica, 31, 347-414 (2022)",
+      "arxiv_id": null,
+      "doi": "10.1017/s0962492922000022",
+      "url": "https://doi.org/10.1017/s0962492922000022",
+      "pdf_url": "https://www.cambridge.org/core/services/aop-cambridge-core/content/view/43CA701BA29251B5790C653E66F46197/S0962492922000022a.pdf/div-class-title-mixed-precision-algorithms-in-numerical-linear-algebra-div.pdf",
+      "pdf": "papers/higham2022_mixed-precision-nla.pdf",
+      "sha256": "37f321bf8375f88ca959273bb79dad3b975959bec339b13a8da58a0151250eb8",
+      "access": "open-access",
+      "license": "CC BY 4.0",
+      "downloaded": "2026-12-11",
+      "verified_via": "crossref",
+      "topics": [
+        "Mixed-precision linear algebra",
+        "Numerical stability"
+      ],
+      "relevance": "The reference survey of mixed-precision algorithms (iterative refinement, factorisations, eigenproblems, summation) with error bounds. Supplies the conditions under which a low-precision solve plus high-precision residual recovers full accuracy, which is the pattern HyperQC needs for DF metric solves, DIIS and diagonalisation."
+    },
+    {
+      "id": "haidar2020_tensor-core-iterative-refinement",
+      "title": "Mixed-precision iterative refinement using tensor cores on GPUs to accelerate solution of linear systems",
+      "authors": [
+        "Azzam Haidar",
+        "Harun Bayraktar",
+        "Stanimire Tomov",
+        "Jack Dongarra",
+        "Nicholas J. Higham"
+      ],
+      "year": 2020,
+      "venue": "Proceedings of the Royal Society A: Mathematical, Physical and Engineering Sciences, 476(2243), 20200110 (2020)",
+      "arxiv_id": null,
+      "doi": "10.1098/rspa.2020.0110",
+      "url": "https://doi.org/10.1098/rspa.2020.0110",
+      "pdf_url": "https://www.osti.gov/servlets/purl/1787013",
+      "pdf": "papers/haidar2020_tensor-core-iterative-refinement.pdf",
+      "sha256": "2a0290f2ad3165c0893ca68b1f12357e422e8a496159c34fff307eae56d28e90",
+      "access": "open-access",
+      "license": "CC BY 4.0 (version of record); file is the accepted manuscript via US DOE OSTI",
+      "downloaded": "2026-12-11",
+      "verified_via": "crossref",
+      "topics": [
+        "Mixed-precision linear algebra"
+      ],
+      "relevance": "FP16/FP32 Tensor Core LU plus GMRES-based iterative refinement solves Ax=b 4-5x faster than the FP64 solver on a Quadro GV100 while keeping FP64-level stability (abstract). Template for DF-metric and other linear solves on a GPU whose FP64 is slow.",
+      "note": "Downloaded file is the manuscript deposited at US DOE OSTI (purl 1787013); the CC BY version of record at the Royal Society refused scripted requests (HTTP 403)."
+    },
+    {
+      "id": "ootomo2023_dgemm-int8",
+      "title": "DGEMM on Integer Matrix Multiplication Unit",
+      "authors": [
+        "Hiroyuki Ootomo",
+        "Katsuhisa Ozaki",
+        "Rio Yokota"
+      ],
+      "year": 2023,
+      "venue": "The International Journal of High Performance Computing Applications, 38(4), 297-313 (2024); arXiv:2306.11975 (2023)",
+      "arxiv_id": "2306.11975",
+      "doi": "10.1177/10943420241239588",
+      "url": "https://arxiv.org/abs/2306.11975",
+      "pdf_url": "https://arxiv.org/pdf/2306.11975",
+      "pdf": "papers/ootomo2023_dgemm-int8.pdf",
+      "sha256": "3368abe5ee7277f8f6cad8714159bc81b905a848880f7279ac1ea0d096c631dc",
+      "access": "arxiv",
+      "license": "http://creativecommons.org/licenses/by/4.0/",
+      "downloaded": "2026-12-11",
+      "verified_via": "arxiv-api+crossref",
+      "topics": [
+        "Mixed-precision linear algebra"
+      ],
+      "relevance": "Ozaki-scheme DGEMM computed with INT8 Tensor Core GEMMs; the abstract reports it is faster than cuBLAS DGEMM on NVIDIA consumer GPUs while keeping FP64 accuracy. This is the algorithm behind the emulated-FP64 option HyperQC should benchmark against native FP64 on the RTX 3050."
+    },
+    {
+      "id": "fasi2021_tensor-core-numerics",
+      "title": "Numerical behavior of NVIDIA tensor cores",
+      "authors": [
+        "Massimiliano Fasi",
+        "Nicholas J. Higham",
+        "Mantas Mikaitis",
+        "Srikara Pranesh"
+      ],
+      "year": 2021,
+      "venue": "PeerJ Computer Science, 7, e330 (2021)",
+      "arxiv_id": null,
+      "doi": "10.7717/peerj-cs.330",
+      "url": "https://doi.org/10.7717/peerj-cs.330",
+      "pdf_url": null,
+      "pdf": null,
+      "sha256": null,
+      "access": "open-access",
+      "license": "CC BY 4.0",
+      "downloaded": null,
+      "verified_via": "crossref",
+      "topics": [
+        "Numerical stability",
+        "Mixed-precision linear algebra"
+      ],
+      "relevance": "Experimental characterisation of Tensor Core arithmetic (intermediate precision, rounding, accumulation order), which NVIDIA does not document. Background for treating TF32/Tensor Core GEMM as a non-IEEE kernel whose error must be measured, not assumed.",
+      "note": "PDF not downloaded: the article is CC BY at PeerJ but the publisher and Europe PMC refused scripted requests (HTTP 403). Claims rest on the abstract as returned by Crossref."
+    },
+    {
+      "id": "knizia2011_numerical-stability",
+      "title": "Determining the Numerical Stability of Quantum Chemistry Algorithms",
+      "authors": [
+        "Gerald Knizia",
+        "Wenbin Li",
+        "Sven Simon",
+        "Hans-Joachim Werner"
+      ],
+      "year": 2011,
+      "venue": "Journal of Chemical Theory and Computation, 7(8), 2387-2398 (2011)",
+      "arxiv_id": null,
+      "doi": "10.1021/ct200239p",
+      "url": "https://doi.org/10.1021/ct200239p",
+      "pdf_url": null,
+      "pdf": null,
+      "sha256": null,
+      "access": "paywalled",
+      "license": "unknown",
+      "downloaded": null,
+      "verified_via": "crossref",
+      "topics": [
+        "Numerical stability"
+      ],
+      "relevance": "Per its title, a procedure for determining the numerical stability of quantum-chemistry algorithms. Catalogued as the methodological reference for validating reduced-precision kernels; to be read before HyperQC fixes its validation protocol.",
+      "note": "Metadata only; no abstract in Crossref, so no quantitative claims are drawn from it in the review."
+    },
+    {
+      "id": "augonnet2011_starpu",
+      "title": "StarPU: a unified platform for task scheduling on heterogeneous multicore architectures",
+      "authors": [
+        "Cédric Augonnet",
+        "Samuel Thibault",
+        "Raymond Namyst",
+        "Pierre‐André Wacrenier"
+      ],
+      "year": 2011,
+      "venue": "Concurrency and Computation: Practice and Experience, 23(2), 187-198 (2011)",
+      "arxiv_id": null,
+      "doi": "10.1002/cpe.1631",
+      "url": "https://doi.org/10.1002/cpe.1631",
+      "pdf_url": null,
+      "pdf": null,
+      "sha256": null,
+      "access": "paywalled",
+      "license": "unknown",
+      "downloaded": null,
+      "verified_via": "crossref",
+      "topics": [
+        "Heterogeneous CPU-GPU runtimes"
+      ],
+      "relevance": "The StarPU task runtime: a unified execution model over CPU cores and accelerators coupled to a data-management library, with scheduling strategies selectable at run time; the abstract reports superlinear parallelism from exploiting heterogeneity (multicore + one GPU) and parity with MAGMA's static scheduling. Reference architecture for HyperQC's scheduler.",
+      "note": "PDF not downloaded: an author copy is listed on HAL (inria-00550877) but HAL was unreachable from this network during the session (timeouts). Claims rest on the abstract as returned by Crossref."
+    },
+    {
+      "id": "anastasiadis2023_paralia",
+      "title": "PARALiA: A Performance Aware Runtime for Auto-tuning Linear Algebra on Heterogeneous Systems",
+      "authors": [
+        "Petros Anastasiadis",
+        "Nikela Papadopoulou",
+        "Georgios Goumas",
+        "Nectarios Koziris",
+        "Dennis Hoppe",
+        "Li Zhong"
+      ],
+      "year": 2023,
+      "venue": "ACM Transactions on Architecture and Code Optimization, 20(4), 1-25 (2023)",
+      "arxiv_id": null,
+      "doi": "10.1145/3624569",
+      "url": "https://doi.org/10.1145/3624569",
+      "pdf_url": "https://eprints.gla.ac.uk/320534/1/320534.pdf",
+      "pdf": "papers/anastasiadis2023_paralia.pdf",
+      "sha256": "e58cf67dc0ef649ff795c61b19da41a59de32037ae16816f9c9c0a167eb37de1",
+      "access": "open-access",
+      "license": "CC BY 4.0",
+      "downloaded": "2026-12-11",
+      "verified_via": "crossref",
+      "topics": [
+        "Heterogeneous CPU-GPU runtimes",
+        "Performance modelling and autotuning",
+        "Out-of-core and GPU memory management"
+      ],
+      "relevance": "Model-based runtime autotuning for multi-GPU BLAS: performance estimation chooses which devices to use and how to split and schedule each call, coupled to a task scheduler (average GEMM gain 1.7x on an 8x V100 testbed, per the abstract). Closest existing system to HyperQC's planned GEMM planner, and it treats 'which device' as a per-call decision.",
+      "note": "Downloaded file is the CC BY copy in the University of Glasgow Enlighten repository (located via OpenAlex)."
+    },
+    {
+      "id": "wang2015_blasx",
+      "title": "BLASX: A High Performance Level-3 BLAS Library for Heterogeneous Multi-GPU Computing",
+      "authors": [
+        "Linnan Wang",
+        "Wei Wu",
+        "Jianxiong Xiao",
+        "Yi Yang"
+      ],
+      "year": 2015,
+      "venue": "arXiv:1510.05041 (2015)",
+      "arxiv_id": "1510.05041",
+      "doi": null,
+      "url": "https://arxiv.org/abs/1510.05041",
+      "pdf_url": "https://arxiv.org/pdf/1510.05041",
+      "pdf": "papers/wang2015_blasx.pdf",
+      "sha256": "d7b568638ee5f2cce22f98a8c74a5855079e5ccd6abe2e2a422dd4f18a552307",
+      "access": "arxiv",
+      "license": "http://arxiv.org/licenses/nonexclusive-distrib/1.0/",
+      "downloaded": "2026-12-11",
+      "verified_via": "arxiv-api",
+      "topics": [
+        "Heterogeneous CPU-GPU runtimes",
+        "Out-of-core and GPU memory management"
+      ],
+      "relevance": "Tile-based level-3 BLAS for multi-GPU nodes: matrix tiles as the unit of work, a dynamic asynchronous cache- and locality-aware runtime, a tile cache, and communication overlapped with computation across streams (abstract). Reference design for the tiled GEMM layer HyperQC needs when operands exceed 6 GB of VRAM."
+    },
+    {
+      "id": "chien2019_cuda-unified-memory",
+      "title": "Performance Evaluation of Advanced Features in CUDA Unified Memory",
+      "authors": [
+        "Steven W. D. Chien",
+        "Ivy B. Peng",
+        "Stefano Markidis"
+      ],
+      "year": 2019,
+      "venue": "2019 IEEE/ACM Workshop on Memory Centric High Performance Computing (MCHPC), 50-57 (2019); arXiv:1910.09598 (2019)",
+      "arxiv_id": "1910.09598",
+      "doi": "10.1109/mchpc49590.2019.00014",
+      "url": "https://arxiv.org/abs/1910.09598",
+      "pdf_url": "https://arxiv.org/pdf/1910.09598",
+      "pdf": "papers/chien2019_cuda-unified-memory.pdf",
+      "sha256": "15475b55b7ceab41515593e2f26d5b5873999f47fcd891ff88a548eb9b54701e",
+      "access": "arxiv",
+      "license": "http://arxiv.org/licenses/nonexclusive-distrib/1.0/",
+      "downloaded": "2026-12-11",
+      "verified_via": "arxiv-api+crossref",
+      "topics": [
+        "Out-of-core and GPU memory management"
+      ],
+      "relevance": "Measures CUDA Unified Memory with advises and prefetch, in-memory and oversubscribed, on PCIe and NVLink systems: behaviour is platform dependent (up to 25% gain from advises when oversubscribed by ~50% on PCIe, but losses on NVLink). Evidence that UVM oversubscription is not a predictable substitute for explicit tiling."
+    },
+    {
+      "id": "matthews2016_tblis",
+      "title": "High-Performance Tensor Contraction without Transposition",
+      "authors": [
+        "Devin A. Matthews"
+      ],
+      "year": 2016,
+      "venue": "SIAM Journal on Scientific Computing, 40(1), C1-C24 (2018); arXiv:1607.00291 (2016)",
+      "arxiv_id": "1607.00291",
+      "doi": "10.1137/16m108968x",
+      "url": "https://arxiv.org/abs/1607.00291",
+      "pdf_url": "https://arxiv.org/pdf/1607.00291",
+      "pdf": "papers/matthews2016_tblis.pdf",
+      "sha256": "3bf043b2af1b30aa3268f5c4014878957215dbcfa95d8740e411f95ef1dde9c6",
+      "access": "arxiv",
+      "license": "http://arxiv.org/licenses/nonexclusive-distrib/1.0/",
+      "downloaded": "2026-12-11",
+      "verified_via": "arxiv-api+crossref",
+      "topics": [
+        "Tensor contraction engines"
+      ],
+      "relevance": "TBLIS: tensor contraction without explicit transpose-to-GEMM, removing the temporary copies of the TTGT approach. Relevant to the CPU side of HyperQC, where transposition workspace competes for 16 GB of RAM."
+    },
+    {
+      "id": "smith2018_opt-einsum",
+      "title": "opt_einsum - A Python package for optimizing contraction order for einsum-like expressions",
+      "authors": [
+        "Daniel G. A. Smith",
+        "Johnnie Gray"
+      ],
+      "year": 2018,
+      "venue": "Journal of Open Source Software, 3(26), 753 (2018)",
+      "arxiv_id": null,
+      "doi": "10.21105/joss.00753",
+      "url": "https://doi.org/10.21105/joss.00753",
+      "pdf_url": "https://joss.theoj.org/papers/10.21105/joss.00753.pdf",
+      "pdf": "papers/smith2018_opt-einsum.pdf",
+      "sha256": "f470f31a75deb818745e1c21f9a7eca0fdec44179e56609fcae0f26ba697bd32",
+      "access": "open-access",
+      "license": "CC BY 4.0",
+      "downloaded": "2026-12-11",
+      "verified_via": "crossref",
+      "topics": [
+        "Tensor contraction engines"
+      ],
+      "relevance": "opt_einsum: factorises einsum expressions into pairwise contractions with an optimised order, turning e.g. an N^8 naive contraction into N^5. Natural planning front end for HyperQC's contraction engine; kriebel2023_pythonic-cc-gpu uses its memory limit option to cap intermediates."
+    },
+    {
+      "id": "lee2019_thc-isdf",
+      "title": "Systematically Improvable Tensor Hypercontraction: Interpolative Separable Density-Fitting for Molecules Applied to Exact Exchange, Second- and Third-Order Møller-Plesset Perturbation Theory",
+      "authors": [
+        "Joonho Lee",
+        "Lin Lin",
+        "Martin Head-Gordon"
+      ],
+      "year": 2019,
+      "venue": "Journal of Chemical Theory and Computation, 16(1), 243-263 (2020); arXiv:1911.00470 (2019)",
+      "arxiv_id": "1911.00470",
+      "doi": "10.1021/acs.jctc.9b00820",
+      "url": "https://arxiv.org/abs/1911.00470",
+      "pdf_url": "https://arxiv.org/pdf/1911.00470",
+      "pdf": "papers/lee2019_thc-isdf.pdf",
+      "sha256": "96e4fa84c6083928d34cc6efa68bd6cb51fe82f58375271020f95941e4bce205",
+      "access": "arxiv",
+      "license": "http://arxiv.org/licenses/nonexclusive-distrib/1.0/",
+      "downloaded": "2026-12-11",
+      "verified_via": "arxiv-api+crossref",
+      "topics": [
+        "Tensor decomposition / compression",
+        "Density fitting / Cholesky"
+      ],
+      "relevance": "Systematically improvable THC via interpolative separable density fitting, giving cubic-scaling exact exchange and quartic MP2/MP3 with a single accuracy parameter. A route to shrinking the tensors that must fit in 6 GB, at the price of an extra controllable approximation."
+    },
+    {
+      "id": "sun2023_integral-screening",
+      "title": "Various integral estimations and screening schemes for extended systems in PySCF",
+      "authors": [
+        "Qiming Sun"
+      ],
+      "year": 2023,
+      "venue": "arXiv:2302.11307 (2023)",
+      "arxiv_id": "2302.11307",
+      "doi": null,
+      "url": "https://arxiv.org/abs/2302.11307",
+      "pdf_url": "https://arxiv.org/pdf/2302.11307",
+      "pdf": "papers/sun2023_integral-screening.pdf",
+      "sha256": "be3b5f6b7e3ae346b382f1e06d3788180852f190cbd8529655b2f840b5e1f21c",
+      "access": "arxiv",
+      "license": "http://creativecommons.org/licenses/by/4.0/",
+      "downloaded": "2026-12-11",
+      "verified_via": "arxiv-api",
+      "topics": [
+        "Integral screening and sparsity",
+        "PySCF and libcint"
+      ],
+      "relevance": "Derives integral upper bounds and the screening parameters needed to hit a target accuracy for PySCF's range-separated and Fourier-transform integral algorithms. Template for tying screening thresholds (and by extension precision choices) to a requested accuracy rather than fixed defaults."
+    },
+    {
+      "id": "williams2009_roofline",
+      "title": "Roofline",
+      "authors": [
+        "Samuel Williams",
+        "Andrew Waterman",
+        "David Patterson"
+      ],
+      "year": 2009,
+      "venue": "Communications of the ACM, 52(4), 65-76 (2009)",
+      "arxiv_id": null,
+      "doi": "10.1145/1498765.1498785",
+      "url": "https://doi.org/10.1145/1498765.1498785",
+      "pdf_url": "https://www.osti.gov/servlets/purl/963540",
+      "pdf": "papers/williams2009_roofline.pdf",
+      "sha256": "88007d4b26b491600ef0ec0979da54e5ef0156356dcec1ee1e0dd46037e710f8",
+      "access": "open-access",
+      "license": "unknown (LBNL report LBNL-2141E via US DOE OSTI)",
+      "downloaded": "2026-12-11",
+      "verified_via": "crossref+osti-api",
+      "topics": [
+        "Performance modelling and autotuning"
+      ],
+      "relevance": "The Roofline model: attainable performance bounded by peak FLOP rate and memory bandwidth times arithmetic intensity. The basic vocabulary for HyperQC's per-kernel device and precision selection.",
+      "note": "Catalogued title is Crossref's record for the CACM article ('Roofline'). The downloaded file is the authors' LBNL report LBNL-2141E (OSTI 963540), titled 'Roofline: An Insightful Visual Performance Model for Floating-Point Programs and Multicore Architectures', which OSTI links to the same DOI."
+    }
+  ],
+  "documentation": [
+    {
+      "id": "nvidia_cuda-programming-guide",
+      "title": "CUDA Programming Guide",
+      "publisher": "NVIDIA",
+      "url": "https://docs.nvidia.com/cuda/cuda-programming-guide/index.html",
+      "accessed": "2026-12-11",
+      "snapshot": "documentation/nvidia_cuda-programming-guide.html",
+      "topics": [
+        "CUDA mechanics (docs)",
+        "Out-of-core and GPU memory management"
+      ],
+      "relevance": "Authoritative description of asynchronous execution, unified and system memory, CUDA Graphs, the stream-ordered memory allocator and asynchronous data copies (sections 2.5, 2.6, 4.1-4.3, 4.13 of the current table of contents). The old cuda-c-programming-guide URL redirects here; the snapshot is the table-of-contents page only."
+    },
+    {
+      "id": "nvidia_cuda-best-practices-guide",
+      "title": "CUDA C++ Best Practices Guide",
+      "publisher": "NVIDIA",
+      "url": "https://docs.nvidia.com/cuda/cuda-c-best-practices-guide/index.html",
+      "accessed": "2026-12-11",
+      "snapshot": "documentation/nvidia_cuda-best-practices-guide.html",
+      "topics": [
+        "CUDA mechanics (docs)",
+        "Out-of-core and GPU memory management"
+      ],
+      "relevance": "Section 10.1 covers pinned (page-locked) memory and overlapping transfers with computation: roughly 12 GB/s on PCIe x16 Gen3 with pinned memory, and a warning that pinned memory is scarce and should not be overused. Sets the transfer-rate term of HyperQC's tiled-GEMM cost model."
+    },
+    {
+      "id": "nvidia_cublas",
+      "title": "cuBLAS Library documentation",
+      "publisher": "NVIDIA",
+      "url": "https://docs.nvidia.com/cuda/cublas/index.html",
+      "accessed": "2026-12-11",
+      "snapshot": "documentation/nvidia_cublas.html",
+      "topics": [
+        "CUDA mechanics (docs)",
+        "Mixed-precision linear algebra",
+        "Mixed/single-precision quantum chemistry"
+      ],
+      "relevance": "Documents TF32 Tensor Core modes (CUBLAS_TF32_TENSOR_OP_MATH, CUBLAS_COMPUTE_32F_FAST_TF32, NVIDIA_TF32_OVERRIDE) and, in section 1.5, floating point emulation: fixed-point FP64 GEMM emulation based on the Ozaki-I/II schemes for compute capability 8.x and later from CUDA 13.0u2, switchable with CUBLAS_EMULATE_DOUBLE_PRECISION, with dynamic mantissa control, a workspace that 'never exceeds 8 GB' and fallback to native FP64 if the workspace cannot be allocated. Directly applicable to the RTX 3050 (compute capability 8.6)."
+    },
+    {
+      "id": "nvidia_cusolver",
+      "title": "cuSOLVER Library documentation",
+      "publisher": "NVIDIA",
+      "url": "https://docs.nvidia.com/cuda/cusolver/index.html",
+      "accessed": "2026-12-11",
+      "snapshot": "documentation/nvidia_cusolver.html",
+      "topics": [
+        "CUDA mechanics (docs)"
+      ],
+      "relevance": "Dense factorisation and eigensolver API reached through CuPy for Fock diagonalisation and DF metric factorisation; needed to check which routines exist in FP32/FP64 and their workspace sizes before planning mixed-precision solves."
+    },
+    {
+      "id": "nvidia_cutensor",
+      "title": "cuTENSOR documentation",
+      "publisher": "NVIDIA",
+      "url": "https://docs.nvidia.com/cuda/cutensor/latest/index.html",
+      "accessed": "2026-12-11",
+      "snapshot": "documentation/nvidia_cutensor.html",
+      "topics": [
+        "CUDA mechanics (docs)",
+        "Tensor contraction engines"
+      ],
+      "relevance": "Tensor contraction library used by CuPy and recommended by GPU4PySCF: direct (transpose-free) contractions, mixed-precision support, a plan cache, JIT-compiled kernels, block-sparse contractions and a multi-GPU variant."
+    },
+    {
+      "id": "nvidia_cuda-wsl-user-guide",
+      "title": "CUDA on WSL User Guide",
+      "publisher": "NVIDIA",
+      "url": "https://docs.nvidia.com/cuda/wsl-user-guide/index.html",
+      "accessed": "2026-12-11",
+      "snapshot": "documentation/nvidia_cuda-wsl-user-guide.html",
+      "topics": [
+        "CUDA mechanics (docs)",
+        "Out-of-core and GPU memory management"
+      ],
+      "relevance": "Section 4.1 lists the WSL limitations that apply to the dev machine: full Unified Memory support is not available on native Windows or WSL, concurrent CPU/GPU access is not supported, pinned system memory availability is limited, and nvidia-smi has a reduced feature set. Rules out UVM oversubscription as a memory strategy on this platform."
+    },
+    {
+      "id": "cupy_memory-management",
+      "title": "CuPy User Guide: Memory Management",
+      "publisher": "CuPy (Preferred Networks and contributors)",
+      "url": "https://docs.cupy.dev/en/stable/user_guide/memory.html",
+      "accessed": "2026-12-11",
+      "snapshot": "documentation/cupy_memory-management.html",
+      "topics": [
+        "CUDA mechanics (docs)",
+        "Out-of-core and GPU memory management"
+      ],
+      "relevance": "Describes CuPy's device memory pool and pinned memory pool, their caching behaviour, pool statistics, freeing blocks, limits and the cupyx *_pinned array helpers. The pools are what a HyperQC memory planner has to account for, since freed arrays stay cached in the pool."
+    },
+    {
+      "id": "cupy_environment-variables",
+      "title": "CuPy Reference: Environment variables",
+      "publisher": "CuPy (Preferred Networks and contributors)",
+      "url": "https://docs.cupy.dev/en/stable/reference/environment.html",
+      "accessed": "2026-12-11",
+      "snapshot": "documentation/cupy_environment-variables.html",
+      "topics": [
+        "CUDA mechanics (docs)"
+      ],
+      "relevance": "CUPY_GPU_MEMORY_LIMIT (bytes or percentage), CUPY_ACCELERATORS (cub, cutensor, cutensornet; default cub only) and CUPY_TF32 (default 0; 1 lets CUDA libraries use TF32 for FP32 compute). TF32 is therefore opt-in in CuPy."
+    },
+    {
+      "id": "cupy_cuda-api-reference",
+      "title": "CuPy Reference: Low-level CUDA support",
+      "publisher": "CuPy (Preferred Networks and contributors)",
+      "url": "https://docs.cupy.dev/en/stable/reference/cuda.html",
+      "accessed": "2026-12-11",
+      "snapshot": "documentation/cupy_cuda-api-reference.html",
+      "topics": [
+        "CUDA mechanics (docs)"
+      ],
+      "relevance": "API for cupy.cuda.Stream/ExternalStream, Event, Graph, MemoryAsyncPool, PinnedMemoryPool and malloc_managed: the Python-level handles for streams, events, pinned memory, stream-ordered allocation and managed memory."
+    },
+    {
+      "id": "cupy_performance",
+      "title": "CuPy User Guide: Performance Best Practices",
+      "publisher": "CuPy (Preferred Networks and contributors)",
+      "url": "https://docs.cupy.dev/en/stable/user_guide/performance.html",
+      "accessed": "2026-12-11",
+      "snapshot": "documentation/cupy_performance.html",
+      "topics": [
+        "CUDA mechanics (docs)",
+        "Performance modelling and autotuning"
+      ],
+      "relevance": "Explains that GPU execution is asynchronous with respect to the CPU and that timings must synchronise on stream events (cupyx.profiler.benchmark). Mandatory reading for any calibration micro-benchmarks feeding the cost model."
+    },
+    {
+      "id": "pyscf_user-guide-gpu",
+      "title": "PySCF User Guide: GPU Acceleration (GPU4PySCF)",
+      "publisher": "PySCF developers",
+      "url": "https://pyscf.org/user/gpu.html",
+      "accessed": "2026-12-11",
+      "snapshot": "documentation/pyscf_user-guide-gpu.html",
+      "topics": [
+        "CUDA mechanics (docs)",
+        "PySCF and libcint",
+        "GPU-accelerated quantum chemistry"
+      ],
+      "relevance": "Official description of to_gpu()/to_cpu() object conversion and of hybrid CPU/GPU workflows at the method-object level; states that GPU4PySCF on an A100-80G can be 1000x faster than single-core PySCF and that the direct-SCF speedup is lower."
+    },
+    {
+      "id": "pyscf_user-guide-df",
+      "title": "PySCF User Guide: Density fitting",
+      "publisher": "PySCF developers",
+      "url": "https://pyscf.org/user/df.html",
+      "accessed": "2026-12-11",
+      "snapshot": "documentation/pyscf_user-guide-df.html",
+      "topics": [
+        "PySCF and libcint",
+        "Density fitting / Cholesky"
+      ],
+      "relevance": "How PySCF chooses auxiliary bases (pre-optimised, else even-tempered), how density_fit() attaches to SCF and post-SCF objects, and how the 3-index tensor is stored. Defines the object HyperQC must tile."
+    },
+    {
+      "id": "gpu4pyscf_readme",
+      "title": "GPU4PySCF repository README (master)",
+      "publisher": "PySCF developers (GitHub: pyscf/gpu4pyscf)",
+      "url": "https://github.com/pyscf/gpu4pyscf",
+      "accessed": "2026-12-11",
+      "snapshot": "documentation/gpu4pyscf_readme.html",
+      "topics": [
+        "CUDA mechanics (docs)",
+        "GPU-accelerated quantum chemistry",
+        "Density fitting / Cholesky"
+      ],
+      "relevance": "Installation matrix (CuPy and cuTENSOR versions are tightly coupled), feature summary (molecular and periodic HF/DFT, derivatives, excited states, solvent models) and stated limitations, including 'Density fitting scheme up to ~168 atoms with def2-tzvpd basis, bounded by CPU memory'. Benchmarks quoted are for an A100-80G against Q-Chem on 32 cores."
+    }
+  ]
+}

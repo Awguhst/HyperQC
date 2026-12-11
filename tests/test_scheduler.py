@@ -166,13 +166,36 @@ def test_pipeline_rate_is_the_slowest_stage():
 
 def test_observe_corrects_predictions():
     m = CostModel(synthetic_calibration())
-    before = m.gemm_time("cpu", np.float64, 500, 500, 500)
+    before = m.gemm_time("cpu", np.float64, 2000, 2000, 2000)
     for _ in range(30):
-        m.observe("gemm", "cpu", np.float64, predicted_s=m.gemm_time("cpu", np.float64, 500, 500, 500),
+        m.observe("gemm", "cpu", np.float64, predicted_s=m.gemm_time("cpu", np.float64, 2000, 2000, 2000),
                   actual_s=2.0 * before)
-    after = m.gemm_time("cpu", np.float64, 500, 500, 500)
+    after = m.gemm_time("cpu", np.float64, 2000, 2000, 2000)
     assert after == pytest.approx(2.0 * before, rel=0.05)
     assert m.corrections()["gemm/cpu/float64"]["samples"] == 30
+
+
+def test_observe_ignores_overhead_dominated_operations():
+    """Tiny operations (first-call compilation, launch latency) must not teach
+    the model anything about throughput -- they once slowed it 3000-fold."""
+    m = CostModel(synthetic_calibration())
+    before = m.gemm_rate("gpu", np.float64, 2000, 2000, 2000)
+    for _ in range(50):
+        m.observe("gemm", "gpu", np.float64, predicted_s=1e-4, actual_s=5.0)
+    assert m.gemm_rate("gpu", np.float64, 2000, 2000, 2000) == before
+    assert m.corrections() == {}
+
+
+def test_observe_is_bounded():
+    m = CostModel(synthetic_calibration())
+    before = m.gemm_rate("gpu", np.float64, 2000, 2000, 2000)
+    for _ in range(200):
+        m.observe("gemm", "gpu", np.float64, predicted_s=0.1, actual_s=1e6)
+    lo, hi = m.correction_bounds
+    assert m.gemm_rate("gpu", np.float64, 2000, 2000, 2000) == pytest.approx(before / hi)
+    for _ in range(200):
+        m.observe("gemm", "gpu", np.float64, predicted_s=0.1, actual_s=1e-9)
+    assert m.gemm_rate("gpu", np.float64, 2000, 2000, 2000) == pytest.approx(before / lo)
 
 
 @pytest.mark.gpu

@@ -70,16 +70,30 @@ def test_device_inputs_give_device_outputs(be, rng, cp):
 
 @pytest.mark.gpu
 def test_forced_hybrid_really_uses_both_devices(be, rng):
-    a = rng.standard_normal((1600, 900))
-    b = rng.standard_normal((900, 1400))
+    # large enough (a few 1e10 FLOP) to be cut into several row slices; smaller
+    # products are deliberately *not* split even when "hybrid" is requested.
+    # The exact slice count follows from rounding the slice height, so only
+    # the property that matters is asserted: both devices did real work.
+    a = rng.standard_normal((4000, 1500))
+    b = rng.standard_normal((1500, 3000))
     get_profiler().reset()
     got = be.einsum("ij,jk->ik", a, b, device="hybrid")
     np.testing.assert_allclose(got, a @ b, rtol=1e-11, atol=1e-9)
     part = be.last_partition
     assert part is not None and part.cpu_jobs > 0 and part.gpu_jobs > 0
-    assert part.cpu_jobs + part.gpu_jobs >= 12
+    assert part.cpu_jobs + part.gpu_jobs >= 4
     ov = get_profiler().overlap()
     assert ov["both_busy_s"] > 0.0                         # measured, not assumed
+
+
+@pytest.mark.gpu
+def test_small_product_is_not_split_even_if_hybrid_is_requested(be, rng):
+    a = rng.standard_normal((300, 200))
+    b = rng.standard_normal((200, 250))
+    got = be.einsum("ij,jk->ik", a, b, device="hybrid")
+    np.testing.assert_allclose(got, a @ b, rtol=1e-11, atol=1e-11)
+    part = be.last_partition
+    assert part is None or part.cpu_jobs == 0 or part.gpu_jobs == 0
 
 
 @pytest.mark.gpu

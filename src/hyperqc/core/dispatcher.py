@@ -100,6 +100,8 @@ class Dispatcher:
         the pre-checks.
         """
         policy = self._policy(device)
+        # describes the split of *this* call only (None when nothing was split)
+        self.last_partition = None
         operands = self._cast(tuple(operands), precision)
         where = self._out_location(operands, out)
         shapes = [o.shape for o in operands]
@@ -265,6 +267,14 @@ class Dispatcher:
             n_jobs = max(12, n_jobs // 2 * 2)
         step_rows = min(budget_rows, max(min_rows, -(-rows // n_jobs)))
         jobs = make_row_jobs(rows, unit, max(1, -(-rows // step_rows)))
+        if with_cpu and len(jobs) < 4:
+            # too little work to balance: a split would only add overhead
+            with_cpu = False
+            if plan.t_cpu < plan.t_gpu:
+                get_profiler().record_decision("einsum", "cpu-too-small-for-hybrid")
+                np.matmul(am, bm, out=cm)
+                return self._finish(ctr.matrix_to_output(np, cm, spec), where)
+            get_profiler().record_decision("einsum", "cuda-too-small-for-hybrid")
         state: dict[str, Any] = {}
 
         def gpu_setup() -> None:

@@ -1,0 +1,11 @@
+The .xyz files in this directory are copied unmodified (apart from being
+renamed with a "water_" prefix for the water clusters) from
+
+    https://github.com/pyscf/gpu4pyscf   benchmarks/molecules/
+    commit d8f670192519 (2026-12-09), cloned 2026-12-11
+
+GPU4PySCF is Copyright 2021-2024 The PySCF Developers and licensed under the
+Apache License, Version 2.0 (http://www.apache.org/licenses/LICENSE-2.0).
+
+They are used so that HyperQC timings can be compared with the benchmark
+tables published by the GPU4PySCF project.

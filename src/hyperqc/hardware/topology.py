@@ -93,6 +93,27 @@ def limit_threads(n: int) -> Iterator[None]:
             limiter.restore_original_limits()
 
 
+@contextlib.contextmanager
+def limit_blas_threads(n: Optional[int] = None) -> Iterator[None]:
+    """Limit only the BLAS pools (NumPy/SciPy OpenBLAS, MKL ...) to ``n`` threads
+    (default: the configured CPU thread budget, i.e. the physical cores).
+
+    OpenMP pools (libcint, PySCF's C kernels) keep their own setting.  Reason:
+    on the SMT reference CPU a pthreads OpenBLAS running on all 8 logical
+    cores factorised a 1434 x 1434 matrix in 0.14-0.87 s, erratically; limited
+    to the 4 physical cores it took 0.03-0.05 s every time.  Integral code, in
+    contrast, does not lose from SMT.
+    """
+    n = max(1, int(n if n is not None else capabilities().cpu_threads))
+    with _controller_lock:
+        limiter = _controller().limit(limits=n, user_api="blas")
+    try:
+        yield
+    finally:
+        with _controller_lock:
+            limiter.restore_original_limits()
+
+
 def blas_thread_state() -> list[dict]:
     """Snapshot of every loaded BLAS/OpenMP pool (for ``hyperqc doctor``)."""
     out = []

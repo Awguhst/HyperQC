@@ -14,6 +14,7 @@ import datetime as _dt
 import json
 import os
 import platform
+import re
 import shutil
 import subprocess
 import sys
@@ -159,12 +160,16 @@ class HardwareProfile:
     def fingerprint(self) -> str:
         """Stable id of the performance-relevant hardware (calibration cache key)."""
         import hashlib
+        # Only facts that are identical in every process on this machine may
+        # enter the key.  The list of *loaded* BLAS libraries is not one of
+        # them (it depends on what has been imported so far, and in which
+        # order) -- hashing it made every other process re-run the calibration.
+        import numpy as _np
+
         parts = [self.cpu.model, str(self.cpu.physical_cores), str(self.cpu.logical_cores),
-                 str(self.memory.total_bytes // 2**30), platform.system(),
-                 "wsl" if self.is_wsl else "native"]
-        parts += [f"{g.name}:{g.memory_total_bytes // 2**20}" for g in self.gpus]
-        for lib in self.software.blas_libraries:
-            parts.append(f"{lib.get('internal_api')}:{lib.get('version')}")
+                 str(round(self.memory.total_bytes / 2**30)), platform.system(),
+                 "wsl" if self.is_wsl else "native", f"numpy:{_np.__version__}"]
+        parts += sorted(f"{g.name}:{round(g.memory_total_bytes / 2**30)}" for g in self.gpus)
         return hashlib.sha256("|".join(parts).encode()).hexdigest()[:16]
 
     def to_dict(self) -> dict[str, Any]:
@@ -529,6 +534,14 @@ def _storage_kind_linux(device: str, fstype: str) -> Optional[str]:
     return None
 
 
+_USER_DIR = re.compile(r"(?i)((?:^|[\\/])(?:users|home)[\\/])[^\\/]+")
+
+
+def _redact_path(path: str) -> str:
+    """Replace the account name in a path: profiles are meant to be shareable."""
+    return _USER_DIR.sub(lambda m: m.group(1) + "<user>", path)
+
+
 def _detect_storage(notes: list[str], paths: list[str]) -> list[StorageInfo]:
     result: list[StorageInfo] = []
     parts = _guard(notes, "disk_partitions", lambda: psutil.disk_partitions(all=True), [])
@@ -563,6 +576,7 @@ def _detect_storage(notes: list[str], paths: list[str]) -> list[StorageInfo]:
                 bus = str(d.get("BusType"))
                 info.kind = "NVMe" if bus in ("NVMe", "17") else str(d.get("MediaType"))
                 info.device = info.device or str(d.get("FriendlyName"))
+        info.path = _redact_path(info.path)
         result.append(info)
     return result
 
