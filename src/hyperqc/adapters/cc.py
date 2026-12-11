@@ -218,38 +218,47 @@ class _LadderMixin:
                     overlap=bool(cfg.tuning.get("ccsd_overlap", True)))
 
     # -- memory left for PySCF's terms ----------------------------------------
-    def _hyperqc_note_memory(self) -> None:
+    def _hyperqc_note_memory(self, nocc: int, nvir: int) -> None:
         """Record what is left of ``max_memory`` for the terms PySCF evaluates.
 
         PySCF sizes the work blocks of those terms from ``max_memory`` minus
         the resident set of the process, and here the resident set includes
-        the CUDA runtime.  Nothing is changed on the user's behalf; an
-        exhausted budget is reported once per calculation, because PySCF then
-        works with its minimum block size and an iteration takes about twice
-        as long.
+        the CUDA runtime (about 0.7 GB).  The block size below repeats the
+        formula of ``pyscf.cc.ccsd.update_amps``; it is used for this report
+        only.  Nothing is changed on the user's behalf: when the blocks fall
+        below an eighth of the virtual space (measured: iterations take
+        1.4 to 2 times as long from there on) a warning is emitted, once per
+        calculation.
         """
         from pyscf import lib
 
         resident = float(lib.current_memory()[0])
         limit = float(self.max_memory)                                   # type: ignore[attr-defined]
+        headroom = limit - resident
+        unit = nocc * nvir ** 2 * 3 + nocc ** 2 * nvir + 2
+        words = max(0.0, headroom) * .95e6 / 8 - nocc ** 2 * nvir ** 2
+        block = int(min(nvir, max(_ccsd.BLKMIN, int(words / unit))))
         info = self.hyperqc_info                                         # type: ignore[attr-defined]
         mem = info.get("memory")
         if mem is None:
-            mem = info["memory"] = {"max_memory_mb": limit, "min_headroom_mb": limit - resident,
-                                    "resident_peak_mb": resident, "exhausted": False}
-        mem["min_headroom_mb"] = min(mem["min_headroom_mb"], limit - resident)
+            mem = info["memory"] = {"max_memory_mb": limit, "min_headroom_mb": headroom,
+                                    "resident_peak_mb": resident, "min_block": block,
+                                    "nvir": nvir, "limited": False}
+        mem["min_headroom_mb"] = min(mem["min_headroom_mb"], headroom)
         mem["resident_peak_mb"] = max(mem["resident_peak_mb"], resident)
-        if resident >= limit and not mem["exhausted"]:
-            mem["exhausted"] = True
-            get_profiler().record_decision("ccsd-cpu-terms", "minimum blocks",
+        mem["min_block"] = min(mem["min_block"], block)
+        if block < max(_ccsd.BLKMIN + 1, nvir // 8) and not mem["limited"]:
+            mem["limited"] = True
+            get_profiler().record_decision("ccsd-cpu-terms", "small blocks", block=block, nvir=nvir,
                                            resident_mb=round(resident), max_memory_mb=round(limit))
             if get_config().warn_on_fallback:
                 warnings.warn(
-                    f"HyperQC: the resident memory of the process ({resident:.0f} MB, of which "
-                    f"the GPU runtime is about 500 MB) has reached max_memory ({limit:.0f} MB). "
-                    "PySCF sizes the blocks of the CCSD terms it evaluates on the CPU from the "
-                    "difference and now uses its minimum block size; raise max_memory if the "
-                    "machine has the memory.", HyperQCPerformanceWarning, stacklevel=3)
+                    f"HyperQC: only {max(0.0, headroom):.0f} MB of max_memory ({limit:.0f} MB) "
+                    f"are left next to {resident:.0f} MB of resident memory, of which the GPU "
+                    f"runtime is about 700 MB. PySCF therefore evaluates its CCSD terms in blocks "
+                    f"of {block} of {nvir} virtual orbitals, which makes an iteration "
+                    "considerably slower; raise max_memory if the machine has the memory.",
+                    HyperQCPerformanceWarning, stacklevel=3)
 
     # -- one iteration -------------------------------------------------------
     def _add_vvvv(self, t1: Any, t2: Any, eris: Any, out: Any = None, with_ovvv: Any = None,
@@ -274,7 +283,7 @@ class _LadderMixin:
             return super().update_amps(t1, t2, eris)                    # type: ignore[misc]
         nocc = t1.shape[0]
         future = engine.submit(tau_tril(t1, t2))
-        self._hyperqc_note_memory()
+        self._hyperqc_note_memory(nocc, t1.shape[1])
         n_blas = cpu_blas_threads()
         self.hyperqc_info["blas_threads"] = n_blas                       # type: ignore[attr-defined]
         self._hyperqc_skip_ladder = True

@@ -78,8 +78,10 @@ Tuning keys (all optional):
 | `energy_tol` | 1e-6 (`balanced`) | tolerated float32 error bound relative to `max(1, abs(E_corr))` |
 | `ovl_tile_bytes` | 48 MiB | tile size of the three-index tensor |
 | `ovl_streamed_fit` | `True` | fold the metric fit into the integral loop |
+| `ovl_stream_block_bytes` | 64 MiB | largest block of the CPU-to-GPU integral stream (bounds the page-locked staging memory; 0: no cap) |
 | `ccsd_upstream_below_s` | 0.05 | CCSD: ideal CPU ladder time below which `auto` uses PySCF |
 | `ccsd_overlap` | `True` | run the ladder concurrently with the CPU terms |
+| `ccsd_blas_threads` | unset | BLAS threads while PySCF computes the CPU terms of an offloaded iteration (unset or 0: pools untouched) |
 | `ccsd_plan` | `"auto"` | `"symmetric"` or `"blocks"` to force the device plan |
 | `ccsd_vram_fraction` | 0.92 | share of the free VRAM budget a plan may claim |
 | `ccsd_block_bytes` | 1536 MiB | block size of the block plan |

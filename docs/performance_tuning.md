@@ -55,7 +55,10 @@ and the GPU runtime is resident memory: about 0.4 GB for CuPy, the CUDA context 
 accelerated CCSD with very small blocks: before the cuTENSOR start-up was made lazy, a
 conventional CCSD on naphthalene/cc-pVDZ at `max_memory` = 3000 MB took 311 s instead of
 185 s (`DECISIONS.md`, D-069). HyperQC does not raise the limit for you. If memory allows, give an
-accelerated CCSD about 0.5 GB more `max_memory` than you would give PySCF alone.
+accelerated CCSD about 0.5 GB more `max_memory` than you would give PySCF alone. When the
+resident memory reaches `max_memory` during an accelerated CCSD, HyperQC emits a
+`HyperQCPerformanceWarning` once per calculation, and `mycc.hyperqc_info["memory"]` records the
+smallest headroom seen (`min_headroom_mb`).
 
 ## 4. Device and precision
 
@@ -78,10 +81,12 @@ accelerated CCSD about 0.5 GB more `max_memory` than you would give PySCF alone.
 | `mp2_verify_pairs`, `mp2_verify_rows` | adaptive, 32 | size of the float64 verification sample |
 | `energy_tol` | 1e-6 | tolerance of the reduced-precision policies (Eh) |
 | `ovl_streamed_fit` | True | fold the metric fit into the integral loop when the tensor fits in VRAM |
+| `ovl_stream_block_bytes` | 64 MiB | largest block of the integral stream; smaller blocks shorten the first call of a process (less page-locked memory), 0 removes the cap |
 | `scf_delegate_min_nao` | 200 (HF), 60 (DFT) | basis functions from which SCF is delegated to GPU4PySCF |
 | `scf_blas_threads` | 1 below 1000 functions | BLAS threads while PySCF's SCF runs |
 | `ccsd_upstream_below_s` | 0.05 | CCSD: ideal CPU seconds per ladder below which `auto` uses PySCF |
 | `ccsd_overlap` | True | evaluate the GPU ladder concurrently with the CPU terms |
+| `ccsd_blas_threads` | unset | BLAS threads for the CPU terms of an offloaded CCSD iteration; no effect measured on the reference machine on mains power (`DECISIONS.md`, D-075) |
 | `ccsd_plan` | "auto" | force the "symmetric" or "blocks" ladder plan |
 | `ccsd_ladder_theta` | 1e-3 | `balanced`: float32 error allowed relative to the change per iteration |
 | `ccsd_verify_pairs` | 48 | `balanced`: `(a, b)` index pairs verified in float64 per call |

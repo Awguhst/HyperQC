@@ -370,9 +370,9 @@ def test_blas_threads_of_the_cpu_terms(water, threads):
 
 
 @pytest.mark.gpu
-def test_exhausted_max_memory_is_reported_once(water):
-    """PySCF sizes its blocks from max_memory minus the resident set: when nothing is left,
-    the user is told (once per calculation) and the result is unchanged."""
+def test_small_blocks_from_max_memory_are_reported_once(water):
+    """PySCF sizes its blocks from max_memory minus the resident set: when that leaves only
+    small blocks, the user is told (once per calculation) and the result is unchanged."""
     mf, ref = water["conv"]
     with hyperqc.config_context(tuning=ACCELERATE):
         my = hyperqc.accelerate(cc.CCSD(mf, frozen=1), device="cuda")
@@ -385,7 +385,8 @@ def test_exhausted_max_memory_is_reported_once(water):
         told = [w for w in caught if issubclass(w.category, HyperQCPerformanceWarning)]
         assert len(told) == 1 and "max_memory" in str(told[0].message)
         mem = my.hyperqc_info["memory"]
-        assert mem["exhausted"] and mem["min_headroom_mb"] < 0 and mem["max_memory_mb"] == 50
+        assert mem["limited"] and mem["min_headroom_mb"] < 0 and mem["max_memory_mb"] == 50
+        assert mem["min_block"] == pyscf_ccsd.BLKMIN < mem["nvir"]
         assert abs(my.e_corr - ref.e_corr) < 1e-10
 
         my = hyperqc.accelerate(cc.CCSD(mf, frozen=1), device="cuda")
@@ -394,7 +395,8 @@ def test_exhausted_max_memory_is_reported_once(water):
             warnings.simplefilter("error", HyperQCPerformanceWarning)
             my.kernel()
         mem = my.hyperqc_info["memory"]
-        assert not mem["exhausted"] and mem["min_headroom_mb"] > 0
+        assert not mem["limited"] and mem["min_headroom_mb"] > 0
+        assert mem["min_block"] == mem["nvir"]
 
 
 @pytest.mark.gpu

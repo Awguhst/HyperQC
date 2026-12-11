@@ -92,6 +92,11 @@ def _hyperqc_summary(run: dict[str, Any]) -> str:
                         f"{lad.get('seconds', 0.0):.1f} s")
             if lad.get("last_error_over_change") is not None:
                 bits.append(f"last float32 error / change {lad['last_error_over_change']:.1e}")
+        mem = info.get("memory") or {}
+        if mem.get("limited"):
+            bits.append(f"**PySCF's blocks squeezed by max_memory** (down to {mem.get('min_block')} "
+                        f"of {mem.get('nvir')} virtual orbitals, headroom "
+                        f"{mem.get('min_headroom_mb', 0):.0f} MB)")
         return "; ".join(bits)
     if info.get("route") == "pyscf":
         return "handed to PySCF (" + ("small problem" if "threshold_seconds" in info
@@ -138,7 +143,7 @@ def load(directory: str) -> list[dict[str, Any]]:
             "system": case.get("system"), "basis": case.get("basis"),
             "method": case.get("method"), "xc": case.get("xc"),
             "engine": _engine_key(case), "limits": _limits_tag(case),
-            "frozen_core": case.get("frozen_core"),
+            "frozen_core": case.get("frozen_core"), "max_memory_mb": case.get("max_memory_mb"),
             "nao": mol.get("nao"), "nocc": mol.get("nocc_active", mol.get("nocc")),
             "nvir": mol.get("nvir"), "naux": mol.get("naux"),
             # cases run once only (long CCSD jobs) are compared on that run
@@ -373,6 +378,10 @@ def markdown(rows: list[dict[str, Any]], name: str, suite: dict[str, Any],
         out.append("- Cases marked *single run* were executed once (no warm repetitions); their "
                    "one wall time takes the place of the warm median, so they carry no "
                    "information about scatter.")
+    mems = sorted({int(r["max_memory_mb"]) for r in rows if r.get("max_memory_mb")})
+    if mems:
+        out.append("- PySCF `max_memory`: " + ", ".join(f"{m} MB" for m in mems)
+                   + " (the same for every engine of a case).")
     for note in sorted({n for r in rows for n in r["notes"]}):
         out.append(f"- Note: {note}.")
     out.extend(_contraction_lines(ok))
@@ -698,7 +707,8 @@ CSV_COLUMNS = ["method", "xc", "system", "basis", "engine", "limits", "nao", "no
                "loadavg_start", "ac_online", "battery_percent", "on_battery_fraction",
                "suspended_s", "cpu_probe_start", "cpu_probe_end", "gpu_probe_sgemm",
                "gpu_probe_dgemm", "machine_valid",
-               "openblas_coretype", "gpu4pyscf_contraction", "what_ran", "error", "started",
+               "openblas_coretype", "max_memory_mb", "gpu4pyscf_contraction", "what_ran", "error",
+               "started",
                "file"]
 
 

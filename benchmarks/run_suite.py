@@ -64,6 +64,7 @@ class Case:
     ram_limit_gb: Optional[float] = None
     tag: str = ""                  # distinguishes otherwise identical cases (resource limits)
     repeats: Optional[int] = None  # warm repetitions; None: the suite default
+    max_memory_mb: Optional[int] = None  # PySCF max_memory; None: the suite default
 
     @property
     def ident(self) -> str:
@@ -90,10 +91,12 @@ CC_ENGINES_SMALL = ("pyscf@stock", "pyscf", "pyscf@tuned", "gpu4pyscf@stock", "g
 
 
 def _cc(systems: list[tuple[str, str]], method: str, engines: tuple[str, ...] = CC_ENGINES,
-        repeats: Optional[int] = 1) -> list[Case]:
+        repeats: Optional[int] = 1, max_memory_mb: Optional[int] = None) -> list[Case]:
     if method == "df-ccsd":         # GPU4PySCF has no density-fitted CCSD
         engines = tuple(e for e in engines if not e.startswith("gpu4pyscf"))
-    return [Case(s, b, method, e, frozen_core=True, repeats=repeats)
+    tag = f"mem{max_memory_mb}" if max_memory_mb else ""
+    return [Case(s, b, method, e, frozen_core=True, repeats=repeats, tag=tag,
+                 max_memory_mb=max_memory_mb)
             for s, b in systems for e in engines]
 
 
@@ -141,7 +144,14 @@ SUITES: dict[str, tuple[str, list[Case]]] = {
            + _cc([("naphthalene", "cc-pvdz")], "df-ccsd")
            + _cc([("naphthalene", "cc-pvdz")], "ccsd",
                  ("pyscf", "hyperqc-auto", "hyperqc-balanced"))
-           + _cc([("naphthalene", "cc-pvdz")], "ccsd", ("gpu4pyscf",), repeats=0)),
+           + _cc([("naphthalene", "cc-pvdz")], "ccsd", ("gpu4pyscf@stock", "gpu4pyscf"),
+                 repeats=0)),
+    # PySCF sizes the blocks of its CCSD terms from max_memory minus the resident set, and
+    # HyperQC's GPU runtime is resident memory: the same case as in 'cc' with 1000 MB more.
+    "cc-memory": ("conventional CCSD on naphthalene/cc-pVDZ with max_memory = 4000 MB instead "
+                  "of the 3000 MB of the 'cc' suite (same protocol otherwise)",
+                  _cc([("naphthalene", "cc-pvdz")], "ccsd",
+                      ("pyscf", "hyperqc-auto", "hyperqc-balanced"), max_memory_mb=4000)),
 }
 
 
@@ -165,7 +175,8 @@ def _command(case: Case, out: str, repeats: int, max_memory_mb: int, suite: str)
         repeats = case.repeats
     cmd = [sys.executable, os.path.join(HERE, "run_case.py"), "--system", case.system,
            "--basis", case.basis, "--method", case.method, "--engine", engine,
-           "--repeats", str(repeats), "--max-memory-mb", str(max_memory_mb),
+           "--repeats", str(repeats),
+           "--max-memory-mb", str(case.max_memory_mb or max_memory_mb),
            "--label", suite, "--out", out,
            "--scf-cache", os.path.join(os.path.dirname(os.path.dirname(out)), "_scf_cache")]
     if variant:
@@ -319,7 +330,8 @@ def main(argv: Optional[list[str]] = None) -> int:
         time.sleep(max(0.0, args.pause))
     summary = {"suite": args.suite, "description": SUITES[args.suite][0],
                "started": time.strftime("%Y-%m-%dT%H:%M:%S%z", time.localtime(t_suite)),
-               "seconds": time.time() - t_suite, "repeats": args.repeats, "cases": log}
+               "seconds": time.time() - t_suite, "repeats": args.repeats,
+               "max_memory_mb": args.max_memory_mb, "cases": log}
     with open(os.path.join(out_dir, "_suite.json"), "w", encoding="utf-8") as fh:
         json.dump(summary, fh, indent=1)
     failed = [e for e in log if e["status"] != "ok"]

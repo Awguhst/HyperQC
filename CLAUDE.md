@@ -70,4 +70,9 @@ python benchmarks/report.py reports/raw/cc --out reports/benchmarks --name cc
   never share a process.
 - `gpu4pyscf-libxc-cuda12x` 0.9.0 crashes on hybrid functionals on this machine; the
   environment pins 0.8.1.
+- In a plain process `import cupyx.cutensor` fails with the pip wheels, and GPU4PySCF then
+  contracts with `cupy.einsum` (one-line warning). HyperQC's processes pre-load the libraries
+  (`_cuda_env.py`). A GPU4PySCF baseline must be run through `benchmarks/run_case.py`, which
+  does the same pre-load and records the backend; `gpu4pyscf@stock` is the installation as it
+  is. Compare against the faster of the two (D-077).
 - PySCF's bundled OpenBLAS is single-threaded; NumPy's and SciPy's are not. See D-064.

@@ -24,18 +24,24 @@ status of every method is in `COMPATIBILITY.md`; open research questions are in
   The thresholds that are constants rather than calibration outputs (SCF delegation at 200 / 60
   basis functions, the single-BLAS-thread rule below 1000 basis functions, the CCSD routing
   threshold) may be wrong elsewhere. On a GPU with fast FP64 most crossovers move.
-- **Start-up cost.** The first use in a process detects the hardware and initialises CUDA:
-  about 2-3 s. A single small calculation in a fresh process is therefore slower with HyperQC
-  than without, even when the work itself is routed to PySCF. The hardware profile is not
-  cached between processes.
+- **Start-up cost.** The first accelerated calculation of a process initialises CUDA, cuBLAS
+  and the GPU kernels and page-locks its staging buffers: measured 1.7 to 2.6 s more than a
+  warm call for DF-MP2 on four systems (naphthalene/cc-pVTZ 3.3 s against 1.3 s), and 3.9 s
+  more in one of the eight runs. One medium-sized calculation in a fresh
+  process can therefore be slower with HyperQC than with PySCF although its warm time is
+  shorter. A job that `device="auto"` routes to PySCF no longer initialises CUDA, but still
+  costs about 0.8 s more than PySCF alone in a fresh process (2.4-2.6 s against 1.6-1.9 s).
+  The hardware profile is not cached between processes (`DECISIONS.md`, D-073, D-074).
 - **CCSD is still CPU-bound.** With the ladder on the GPU, the `ovvv` and `voov` terms on the
   CPU are about 80 % of an iteration; the GPU idles most of the time. The speed-up over PySCF is
   correspondingly modest (see `BENCHMARK_RESULTS.md`).
 - **The GPU runtime counts against PySCF's `max_memory`.** CuPy, the CUDA context and cuBLAS
   add about 0.4 GB of resident memory, and PySCF subtracts the resident set from `max_memory`
   when it sizes the blocks of the CCSD terms that stay on the CPU. With a tight limit those
-  terms slow down; HyperQC reports nothing about it and does not compensate
-  (`docs/performance_tuning.md`, section 3).
+  terms slow down. HyperQC warns once per calculation when the resident memory has reached
+  `max_memory` and records the smallest headroom in `hyperqc_info["memory"]`; it does not warn
+  about a merely small headroom and does not compensate (`docs/performance_tuning.md`,
+  section 3).
 - **CCSD ladder integrals must fit in VRAM.** The fast (symmetric) plan needs `2 P^2` numbers,
   `P = nvir (nvir + 1) / 2`: roughly 215 virtual orbitals in float32 and 180 in float64 on a
   6 GB card. The block plan reaches further for DF-CCSD at about four times the float64 cost

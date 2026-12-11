@@ -94,7 +94,23 @@ modules have been imported.
 ### D-016 The calibration cache key contains only stable hardware facts (adopted)
 The first key hashed the list of loaded BLAS libraries, which depends on import order, so most
 processes recalibrated (21 s cold start). The key is now CPU model, core counts, RAM rounded
-to GiB, OS, NumPy version and GPU names.
+to GiB, OS, NumPy version and GPU names. Since D-074 it is computed without initialising CUDA.
+
+### D-074 The calibration key and the routing of small jobs do not initialise CUDA (adopted)
+Looking up the calibration needed the full hardware profile, and the profile probed the GPU
+through CuPy: every process that touched HyperQC paid for a CUDA context (about 1.5 s and
+0.4 GB of resident memory), including jobs that `device="auto"` then handed to PySCF. D-063
+claimed the opposite; that claim was wrong until this change. `machine_fingerprint()` now
+builds the same key (verified identical: the existing calibration file is found) from the CPU,
+the memory size and `nvidia-smi`'s device list, and the full profile is only built when a GPU
+path is actually taken. The profile also looked for nine compilers on `PATH`, which costs
+0.6 s under WSL2 because `PATH` contains the Windows directories; that lookup now happens
+only for the full profile that `hyperqc hardware` writes. (The component times in this paragraph
+were measured on battery and are indicative; the totals below were measured on mains.)
+Measured on mains power, fresh process, CCSD of a small molecule that `auto` routes to PySCF
+(three runs each): PySCF alone 1.6-1.9 s; HyperQC before 3.8-5.2 s with CuPy imported and
+551 MB resident; after 2.4-2.6 s, CuPy not imported, 182 MB resident. About 0.8 s of
+start-up remains and has not been broken down.
 
 ## Memory
 
@@ -159,6 +175,29 @@ roughly 0.4-0.9 s there including its set-up (by its own timers), but only throu
 Cartesian layout and have changed between its releases. Depending on them was judged too
 fragile for the possible gain of about 0.5 s; a hybrid CPU+GPU integral build is listed in
 `research/RESEARCH_GAPS.md`.
+
+### D-073 The blocks of the integral stream are capped at 64 MiB (adopted)
+The CPU-to-GPU stream of three-index integrals stages every block in page-locked host memory
+(two slots). Blocks held up to 512 auxiliary functions, which is 0.3 to 1.3 GB per slot for
+the benchmark systems, and page-locking costs about 2.7 s per GiB on this machine (pageable
+first-touch: 0.8-0.9 s per GiB; both measured on battery, so indicative). The first DF-MP2
+call of a process therefore spent 1.3 s (benzene/cc-pVTZ) to several seconds locking memory
+that a warm call reuses. Blocks are now
+limited to `tuning['ovl_stream_block_bytes']` (64 MiB). A scan on naphthalene/cc-pVTZ (taken on
+battery, so only the trend counts): first call 9.4 s without the cap, 5.5 s at 128 MiB, 5.2 s
+at 64 MiB, 4.8 s at 32 MiB, 4.7 s at 16 MiB; warm calls 1.4-1.6 s for every setting.
+Together with D-074, on mains power, first call of a process, old against new code (two runs
+each; warm times unchanged):
+
+| | old | new |
+|---|---|---|
+| benzene/cc-pVTZ | 4.5, 5.1 s | 2.5, 4.2 s |
+| naphthalene/cc-pVTZ | 6.2, 6.3 s | 3.3, 3.4 s |
+| coronene/cc-pVDZ | 8.2, 8.4 s | 5.7, 6.2 s |
+| anthracene/cc-pVTZ | 8.2, 8.4 s | 5.5, 5.8 s |
+
+What remains of the first-call cost is mostly the CUDA context, cuBLAS start-up and kernel
+compilation.
 
 ## Environment
 
@@ -238,7 +277,8 @@ reported, not controlled.
 Below 0.05 s of ideal CPU time per ladder evaluation (`tuning['ccsd_upstream_below_s']`),
 `device="auto"` uses PySCF: the device path costs two PCIe copies per iteration and the
 one-time construction of the device integrals. The decision is taken from the calibrated CPU
-rate before CUDA is initialised. The value is an estimate from those fixed costs; the `cc`
+rate before CUDA is initialised (true since D-074; before that, loading the calibration
+itself initialised CUDA). The value is an estimate from those fixed costs; the `cc`
 benchmark suite brackets it (water/cc-pVTZ below, benzene/cc-pVDZ above) but does not locate
 the break-even point.
 
@@ -325,3 +365,22 @@ mains power, repeats a case that lost it or slept, and the report states how man
 a normal state. The probe (NumPy `sin` on all hardware threads) scatters by about 10 % between
 fresh processes, so it only shows gross changes.
 
+### D-075 The CPU terms of an offloaded CCSD iteration keep their BLAS threads (option kept, default off)
+On battery, limiting NumPy's and SciPy's BLAS pools to one thread while PySCF computes the
+CPU terms next to the GPU ladder looked like a 15-20 % gain (benzene/cc-pVDZ, four iterations).
+On mains power it is not there. Whole CCSD step, HyperQC `strict`, pools untouched / 1 thread /
+4 threads: benzene/cc-pVDZ density-fitted, three runs each, medians 16.3 / 16.5 / 16.2 s (all
+nine runs 15.8-19.9 s); conventional 17.5 / 16.5 / 16.9 s (16.3-18.4 s); naphthalene/cc-pVDZ,
+one run each, iterations only: density-fitted 147 / 142 / 138 s, conventional 133 / 133 /
+138 s. The differences are inside the run-to-run scatter. `tuning['ccsd_blas_threads']`
+exists for other machines; the default leaves the pools alone. The battery result is a
+reminder of D-072: a power-limited CPU rewards fewer threads, a mains-powered one does not.
+
+### D-076 Benchmarks record a GPU speed probe before every case (adopted)
+The same HyperQC case (anthracene/cc-pVTZ DF-MP2, `auto`) took 3.87 s in one session and
+4.40 s in another while the CPU probe of D-072 was normal in both; the second session ran
+while the battery was charging from 16 %. Nothing in the records could confirm or exclude a
+throttled GPU. The suite runner now times an SGEMM (4096 squared) and a DGEMM (2048 squared)
+in a process of its own before each case and stores both rates with the record
+(`--no-gpu-probe` skips it); the report gives median and range and names cases more than
+15 % below the median.
