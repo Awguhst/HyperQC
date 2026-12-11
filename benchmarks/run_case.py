@@ -395,7 +395,15 @@ def main(argv: Optional[list[str]] = None) -> int:
         "loadavg_start": list(os.getloadavg()) if hasattr(os, "getloadavg") else None,
     }
     status = 0
+    watch = None
     try:
+        import machine_state
+
+        # evidence that the machine was in a normal state: mains power, no
+        # suspend, and the same speed before and after (see machine_state.py)
+        record["machine"] = {"power_start": machine_state.power_state(),
+                             "cpu_probe_start": machine_state.cpu_probe()}
+        watch = machine_state.StateWatch().start()
         from hyperqc.diagnostics.monitoring import ResourceMonitor
 
         t_setup = time.perf_counter()
@@ -441,6 +449,16 @@ def main(argv: Optional[list[str]] = None) -> int:
         record["traceback"] = traceback.format_exc()
         status = 1
         print(record["traceback"], file=sys.stderr)
+    if watch is not None:
+        import machine_state
+
+        m = record["machine"]
+        m.update(watch.stop())
+        m["power_end"] = machine_state.power_state()
+        m["cpu_probe_end"] = machine_state.cpu_probe()
+        m["valid"] = not (machine_state.on_battery(m["power_start"])
+                          or machine_state.on_battery(m["power_end"])
+                          or m["on_battery_fraction"] > 0 or m["suspended_s"] > 1.0)
     record["finished"] = time.strftime("%Y-%m-%dT%H:%M:%S%z")
     text = json.dumps(record, indent=1, default=str)
     if args.out:

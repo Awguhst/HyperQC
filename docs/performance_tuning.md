@@ -48,9 +48,9 @@ and the GPU runtime is resident memory: about 0.4 GB for CuPy, the CUDA context 
 0.1 GB more once cuSOLVER is used, and a further 0.7 GB the first time cuTENSOR is called
 (only the tensor backend's `einsum` on the GPU does that; DF-MP2 and CCSD do not). A
 `max_memory` that was just sufficient on the CPU can therefore leave PySCF's part of an
-accelerated CCSD with very small blocks: before the cuTENSOR start-up was made lazy this
-doubled the time of a conventional CCSD on naphthalene/cc-pVDZ at `max_memory` = 3000 MB
-(`DECISIONS.md`, D-069). HyperQC does not raise the limit for you. If memory allows, give an
+accelerated CCSD with very small blocks: before the cuTENSOR start-up was made lazy, a
+conventional CCSD on naphthalene/cc-pVDZ at `max_memory` = 3000 MB took 311 s instead of
+185 s (`DECISIONS.md`, D-069). HyperQC does not raise the limit for you. If memory allows, give an
 accelerated CCSD about 0.5 GB more `max_memory` than you would give PySCF alone.
 
 ## 4. Device and precision

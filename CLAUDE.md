@@ -50,9 +50,9 @@ python benchmarks/report.py reports/raw/cc --out reports/benchmarks --name cc
 5. Device memory is reserved through the memory manager and released by reference counting;
    finalisers never block. Return CuPy pool blocks to the driver after large objects go away
    (WSL2 pages over-committed VRAM instead of failing, which is about ten times slower).
-6. The GPU on the development machine is slow in float64 (about 1.5x the CPU) and fast in
-   float32 (about 40x). Design decisions here depend on that ratio; check `DECISIONS.md`
-   before generalising.
+6. The GPU on the development machine is slow in float64 (about 1.5 times the CPU's GEMM
+   rate) and fast in float32 (about 29 times its own float64 rate). Design decisions here
+   depend on that ratio; check `DECISIONS.md` before generalising.
 7. PySCF sizes its blocks from `max_memory` minus the resident set size. Anything that adds
    resident memory changes PySCF's speed.
 8. Record design decisions with their evidence in `DECISIONS.md`; update `TODO.md`,
@@ -62,6 +62,9 @@ python benchmarks/report.py reports/raw/cc --out reports/benchmarks --name cc
 
 ## Gotchas
 
+- Benchmarks are only valid on mains power. `run_suite.py` waits for it and records the power
+  state, suspends and a speed probe with every case; do not pass `--allow-battery` for
+  numbers that go into a document.
 - `hyperqc.configure(tuning={...})` replaces the whole tuning dictionary.
 - Importing GPU4PySCF changes CuPy's default allocator for the process: benchmark engines
   never share a process.

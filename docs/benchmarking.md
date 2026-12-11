@@ -16,10 +16,22 @@ conclusions transfer.
   convergence thresholds and `max_memory`. For MP2 and CC the reference SCF is converged once
   with PySCF on the CPU, cached, and reused by every engine, so all engines start from
   bit-identical orbitals and only the correlation step is timed.
+- **Identical in-memory state.** A cached reference and a freshly converged one leave
+  different things in memory. For conventional CCSD every CPU engine starts with the AO
+  integrals in memory exactly when PySCF would have kept them after the SCF (as in a script
+  that runs SCF and CCSD in one process); the SCF's density-fitting tensor is always released
+  before a correlated step is timed.
 - **Correctness is recorded with every timing**: the energy difference to PySCF is in the
   per-case tables and summarised per engine.
 - **The environment is recorded**: package versions, HyperQC's git commit, relevant environment
   variables, the load average when the case started, peak resident memory and peak VRAM.
+- **The state of the machine is recorded and enforced.** Every record contains the power
+  source at the start and end of the case, the fraction of the case spent on battery, the time
+  the machine was suspended, and a CPU speed probe before and after. `run_suite.py` waits for
+  mains power before a case and repeats a case that lost it or slept (the discarded record is
+  kept next to the new one); `--allow-battery` switches this off and the report then marks
+  such cases as not comparable. This exists because it happened: an unplugged charger made
+  sustained CCSD runs 30-50 % slower for an hour and a half before anyone noticed.
 
 Two fairness corrections are built in and noted in the reports: GPU4PySCF is not charged for
 re-evaluating the Hartree-Fock energy inside its MP2/CC `kernel()`, and PySCF is run in three

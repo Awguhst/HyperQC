@@ -38,6 +38,9 @@ import time
 from typing import Any, Optional
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+
+import machine_state  # noqa: E402  (same directory)
 
 MP2_ENGINES = ("pyscf@stock", "pyscf", "pyscf@tuned", "gpu4pyscf", "gpu4pyscf-fp32",
                "hyperqc-cpu", "hyperqc-cuda", "hyperqc-hybrid", "hyperqc-auto",
@@ -131,6 +134,20 @@ SUITES: dict[str, tuple[str, list[Case]]] = {
 }
 
 
+def _invalid_machine_state(path: str) -> Optional[str]:
+    """Why the record at ``path`` was not measured in a normal machine state, or ``None``."""
+    try:
+        with open(path, encoding="utf-8") as fh:
+            m = json.load(fh).get("machine") or {}
+    except (OSError, ValueError):
+        return None
+    if m.get("valid", True):
+        return None
+    if m.get("suspended_s", 0) > 1.0:
+        return f"the machine was suspended for {m['suspended_s']:.0f} s during the case"
+    return "the machine ran on battery during the case"
+
+
 def _command(case: Case, out: str, repeats: int, max_memory_mb: int, suite: str) -> list[str]:
     engine, _, variant = case.engine.partition("@")
     if case.repeats is not None:
@@ -186,6 +203,11 @@ def main(argv: Optional[list[str]] = None) -> int:
     ap.add_argument("--pause", type=float, default=3.0, help="idle seconds between cases")
     ap.add_argument("--out", default=None, help="directory for the per-case JSON records")
     ap.add_argument("--resume", action="store_true")
+    ap.add_argument("--allow-battery", action="store_true",
+                    help="measure even on battery power (records are marked; by default the "
+                         "suite waits for mains power and repeats a case that lost it)")
+    ap.add_argument("--battery-timeout", type=float, default=90.0,
+                    help="minutes to wait for mains power before giving up")
     args = ap.parse_args(argv)
 
     if args.list or not args.suite:
@@ -215,24 +237,44 @@ def main(argv: Optional[list[str]] = None) -> int:
         print(head, flush=True)
         t0 = time.time()
         entry: dict[str, Any] = {"case": case.ident, "status": "ok"}
-        try:
-            proc = subprocess.run(_command(case, out, args.repeats, args.max_memory_mb, args.suite),
-                                  env=_environment(case), timeout=args.timeout,
-                                  stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
-            for line in proc.stdout.splitlines():
-                if line.startswith("["):
-                    print("   ", line, flush=True)
-            if proc.returncode != 0:
-                entry["status"] = f"exit {proc.returncode}"
-                entry["stderr_tail"] = proc.stderr[-2000:]
-                print("    FAILED:", proc.stderr.strip().splitlines()[-1:] or proc.returncode,
-                      flush=True)
-        except subprocess.TimeoutExpired:
-            entry["status"] = "timeout"
-            with open(out, "w", encoding="utf-8") as fh:
-                json.dump({"case": dataclasses.asdict(case),
-                           "error": f"timeout after {args.timeout:.0f} s"}, fh, indent=1)
-            print("    TIMEOUT", flush=True)
+        for attempt in range(3):
+            if not args.allow_battery:
+                try:
+                    waited = machine_state.wait_for_ac(args.battery_timeout * 60.0,
+                                                       log=lambda m: print(m, flush=True))
+                except TimeoutError as exc:
+                    raise SystemExit(f"{exc}; stopping (use --resume to continue later)")
+                if waited:
+                    entry["waited_for_mains_s"] = entry.get("waited_for_mains_s", 0.0) + waited
+            try:
+                proc = subprocess.run(_command(case, out, args.repeats, args.max_memory_mb,
+                                               args.suite),
+                                      env=_environment(case), timeout=args.timeout,
+                                      stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+                for line in proc.stdout.splitlines():
+                    if line.startswith("["):
+                        print("   ", line, flush=True)
+                if proc.returncode != 0:
+                    entry["status"] = f"exit {proc.returncode}"
+                    entry["stderr_tail"] = proc.stderr[-2000:]
+                    print("    FAILED:", proc.stderr.strip().splitlines()[-1:] or proc.returncode,
+                          flush=True)
+            except subprocess.TimeoutExpired:
+                entry["status"] = "timeout"
+                with open(out, "w", encoding="utf-8") as fh:
+                    json.dump({"case": dataclasses.asdict(case),
+                               "error": f"timeout after {args.timeout:.0f} s"}, fh, indent=1)
+                print("    TIMEOUT", flush=True)
+            why = _invalid_machine_state(out)
+            if why is None or args.allow_battery or attempt == 2:
+                if why is not None:
+                    entry["machine_state"] = why
+                    print(f"    NOTE: {why}; record kept and marked", flush=True)
+                break
+            # the case lost mains power or slept: keep the evidence, measure again
+            os.replace(out, out[:-5] + f".discarded{attempt + 1}")
+            entry.setdefault("discarded", []).append(why)
+            print(f"    {why}: record discarded, repeating the case", flush=True)
         entry["seconds"] = time.time() - t0
         log.append(entry)
         time.sleep(max(0.0, args.pause))

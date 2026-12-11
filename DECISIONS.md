@@ -270,14 +270,28 @@ and deadlocked when the collector had already retired the thread.
 The first cuTENSOR call makes about 0.7 GB of host memory resident (measured: 0.50 -> 1.21 GB
 for the process; CuPy, the CUDA context and cuBLAS together are about 0.4 GB). The backend used
 to run a cuTENSOR self-test when it was created. PySCF sizes the work blocks of its CCSD from
-`max_memory` minus the resident set, so in conventional CCSD on naphthalene/cc-pVDZ with
-`max_memory` = 3000 MB the resident set passed the limit after a few iterations, PySCF's
-blocks collapsed to their minimum and the calculation took 411 s against 218 s for PySCF,
-although the GPU ladder itself needed 17 s. With the self-test deferred to the first GPU
-`einsum` of the tensor backend (the MP2 and CCSD kernels never call cuTENSOR) the same
-calculation takes about 210 s against 268 s for PySCF measured back to back. The remaining
-0.4 GB of the CUDA runtime still narrows PySCF's blocks when `max_memory` is tight; HyperQC
-does not raise `max_memory` on the user's behalf (documented in `docs/performance_tuning.md`).
+`max_memory` minus the resident set, so the self-test took memory away from the terms that
+PySCF evaluates on the CPU. Measured back to back on mains power for conventional CCSD on
+naphthalene/cc-pVDZ (`max_memory` = 3000 MB, 11 iterations, identical energies):
+
+| | integral transformation | iterations | total |
+|---|---|---|---|
+| HyperQC, self-test at start-up (old) | 38 s | 273 s | 311 s |
+| HyperQC, cuTENSOR on first use (new) | 52 s | 133 s | 185 s |
+| PySCF | 36 s | 227 s | 263 s |
+
+With the self-test, an iteration took 13-18 s until the resident set reached about 2.9 GB in
+the fourth iteration and 27-29 s from then on: PySCF had no memory left and fell back to its
+minimum block size. Without it the resident set stays below 2.8 GB and every iteration takes
+10-12 s. (The integral transformation is PySCF's code in all three rows; its 36-52 s spread is
+disk noise.) The MP2 and CCSD kernels never call cuTENSOR; the tensor backend probes it on its
+first GPU `einsum`. The remaining 0.4 GB of the CUDA runtime still narrows PySCF's blocks when
+`max_memory` is tight; HyperQC does not raise `max_memory` on the user's behalf
+(`docs/performance_tuning.md`).
+
+An earlier version of this entry quoted 411 s against 218 s from the benchmark suite. Those
+two numbers were not comparable: the 411 s run overlapped a standby period and a switch to
+battery power (D-072).
 
 ### D-070 The float64 verification sample is read in one sequential pass (adopted)
 The sample `(a_k c|b_k d)` of the increment scheme needs scattered rows of the packed
@@ -294,4 +308,16 @@ and rebuilds them exactly when PySCF itself would keep them after an SCF (`_is_m
 for every CPU engine, outside the timed region. The conventional-CCSD cases were re-run under
 this rule; the density-fitted cases were not affected (their SCF fitting tensor was always
 released).
+
+### D-072 Benchmarks record the machine state and are not taken on battery (adopted)
+During the measurements the laptop spent eight minutes in standby inside one case and then
+ran on battery for an hour and a half (found afterwards in the operating system's battery
+report). On battery, sustained CCSD runs were 30-50 % slower and short DF-MP2 runs about 10 %,
+which is larger than most of the effects being measured; every record from that window was
+discarded and measured again. The worker now stores the power source at the start and end of
+a case, the fraction of power samples on battery, the suspended time (wall clock against
+monotonic clock) and an all-core speed probe before and after; the suite runner waits for
+mains power, repeats a case that lost it or slept, and the report states how many cases ran in
+a normal state. The probe (NumPy `sin` on all hardware threads) scatters by about 10 % between
+fresh processes, so it only shows gross changes.
 

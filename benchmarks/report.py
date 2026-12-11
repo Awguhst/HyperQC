@@ -155,6 +155,18 @@ def load(directory: str) -> list[dict[str, Any]]:
             "error": rec.get("error"), "started": rec.get("started"),
             "versions": rec.get("versions", {}), "notes": mol.get("notes", []),
         }
+        m = rec.get("machine") or {}
+        probes = [x for x in (m.get("cpu_probe_start"), m.get("cpu_probe_end")) if x]
+        row.update({
+            "machine_recorded": bool(m),
+            "machine_valid": m.get("valid") if m else None,
+            "ac_online": (m.get("power_start") or {}).get("ac_online"),
+            "battery_percent": (m.get("power_start") or {}).get("battery_percent"),
+            "on_battery_fraction": m.get("on_battery_fraction"),
+            "suspended_s": m.get("suspended_s"),
+            "cpu_probe_start": m.get("cpu_probe_start"), "cpu_probe_end": m.get("cpu_probe_end"),
+            "cpu_probe_min": min(probes) if probes else None,
+        })
         rows.append(row)
     return rows
 
@@ -223,6 +235,44 @@ def _hardware_line() -> str:
         return "see reports/hardware_profile_*.md"
 
 
+def _machine_lines(ok: list[dict[str, Any]]) -> list[str]:
+    """Protocol lines about the state of the machine during the measurements."""
+    out: list[str] = []
+    rec = [r for r in ok if r.get("machine_recorded")]
+    if not rec:
+        return ["- Machine state (mains power, suspend, speed probe) was not recorded for these "
+                "cases."]
+    missing = len(ok) - len(rec)
+    bad = [r for r in rec if r.get("machine_valid") is False]
+    unknown = [r for r in rec if r.get("ac_online") is None]
+    text = (f"- Machine state: {len(rec) - len(bad)} of {len(rec)} cases ran entirely on mains "
+            "power without a suspend")
+    if unknown:
+        text += f" ({len(unknown)} without a readable power state)"
+    if missing:
+        text += f"; {missing} older records carry no state information"
+    out.append(text + ".")
+    for r in bad:
+        why = (f"suspended for {r['suspended_s']:.0f} s" if (r.get("suspended_s") or 0) > 1
+               else "on battery")
+        out.append(f"- **Not comparable:** {r['system']}/{r['basis']} {r['method']} "
+                   f"{r['engine']} ran {why}; its timings are listed but should be ignored.")
+    probes = [r["cpu_probe_min"] for r in rec if r.get("cpu_probe_min")]
+    if probes:
+        med = statistics.median(probes)
+        slow = [r for r in rec if r.get("cpu_probe_min") and r["cpu_probe_min"] < 0.85 * med]
+        line = (f"- CPU speed probe taken before and after every case (all hardware threads; "
+                f"lower of the two): median {med:.0f}, range {min(probes):.0f} to "
+                f"{max(probes):.0f} million evaluations per second")
+        if slow:
+            line += ("; more than 15 % below the median for "
+                     + ", ".join(sorted({f"{r['system']}/{r['basis']} {r['method']} {r['engine']}"
+                                         for r in slow}))
+                     + " (the machine was slower then: read those rows with care)")
+        out.append(line + ".")
+    return out
+
+
 def geomean(values: list[float]) -> Optional[float]:
     vals = [v for v in values if v and v > 0]
     return math.exp(statistics.fmean(math.log(v) for v in vals)) if vals else None
@@ -269,6 +319,7 @@ def markdown(rows: list[dict[str, Any]], name: str, suite: dict[str, Any],
                    "information about scatter.")
     for note in sorted({n for r in rows for n in r["notes"]}):
         out.append(f"- Note: {note}.")
+    out.extend(_machine_lines(ok))
     loads = [r["loadavg_start"] for r in ok if r["loadavg_start"] is not None]
     if loads:
         out.append(f"- 1-minute load average when the cases started: median "
@@ -547,7 +598,9 @@ CSV_COLUMNS = ["method", "xc", "system", "basis", "engine", "limits", "nao", "no
                "speedup_vs_best_pyscf", "speedup_vs_gpu4pyscf",
                "speedup_vs_gpu4pyscf_fp32", "energy", "e_corr", "delta_e", "converged", "cycles",
                "rss_peak_gib", "vram_peak_gib", "vram_baseline_gib", "gpu_energy_j",
-               "loadavg_start", "openblas_coretype", "what_ran", "error", "started", "file"]
+               "loadavg_start", "ac_online", "battery_percent", "on_battery_fraction",
+               "suspended_s", "cpu_probe_start", "cpu_probe_end", "machine_valid",
+               "openblas_coretype", "what_ran", "error", "started", "file"]
 
 
 def main(argv: Optional[list[str]] = None) -> int:

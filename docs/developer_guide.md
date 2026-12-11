@@ -72,9 +72,13 @@ never pass silently. `HYPERQC_DISABLE_CUDA=1` makes HyperQC behave as on a CPU-o
   new OpenMP team each time.
 - PySCF chooses block sizes from `max_memory - current RSS`; anything that raises the RSS
   (CUDA, large host buffers) changes PySCF's performance. A cuTENSOR self-test at start-up
-  (0.7 GB resident) once doubled the time of a CCSD that never used cuTENSOR.
+  (0.7 GB resident) once made a CCSD that never used cuTENSOR 70 % slower.
 - h5py reads a scattered row selection one row at a time. Read sequentially and pick.
 - A cached reference SCF and a freshly converged one leave different things in memory
   (`mf._eri`). Benchmarks must make that state explicit.
+- A laptop on battery is a different machine. Sustained runs were 30-50 % slower with the
+  charger unplugged, short ones about 10 %; one case also contained eight minutes of standby.
+  The benchmark worker records the power state and the suite runner refuses to measure on
+  battery (`benchmarks/machine_state.py`).
 - Probes that catch every exception hide bugs: the hardware probe once swallowed a `NameError`
   and reported "no GPU". There is a test for probe errors now.
