@@ -310,8 +310,9 @@ def markdown(rows: list[dict[str, Any]], name: str, suite: dict[str, Any],
     counts = sorted({int(r["warm_n"]) for r in ok if r.get("warm_n")})
     n_txt = (f"{counts[0]}" if len(counts) == 1 else
              f"{counts[0]} to {counts[-1]} (fewer for the long cases)") if counts else "no"
+    runs_txt = "one warm run" if counts == [1] else f"{n_txt} warm runs"
     out.append("- Protocol: one process per case, cases strictly sequential; one cold run, then "
-               f"{n_txt} warm runs with a fresh method object each; times are "
+               f"{runs_txt} with a fresh method object each; times are "
                "wall-clock seconds. Speed-ups are ratios of warm medians (>1: faster than the "
                "reference).")
     mp2 = any(r["method"] == "df-mp2" for r in rows)
@@ -338,9 +339,10 @@ def markdown(rows: list[dict[str, Any]], name: str, suite: dict[str, Any],
     loads = [r["loadavg_start"] for r in ok if r["loadavg_start"] is not None]
     if loads:
         out.append(f"- 1-minute load average when the cases started: median "
-                   f"{statistics.median(loads):.2f}, maximum {max(loads):.2f} "
-                   "(a shared laptop: expect run-to-run scatter of several percent, more for "
-                   "sub-second cases; min and max are listed for that reason).")
+                   f"{statistics.median(loads):.2f}, maximum {max(loads):.2f}. Cases follow each "
+                   "other directly, so this mostly reflects the case that had just ended, not "
+                   "foreign load. Expect run-to-run scatter of several percent on a laptop, more "
+                   "for sub-second cases; min and max are listed for that reason.")
     out.append("")
     for title, fname in figures:
         out.append(f"![{title}]({fname})\n")
@@ -537,6 +539,30 @@ def figure_times(rows: list[dict[str, Any]], method: str, path: str) -> bool:
     return True
 
 
+def _spread(values: list[float], gap: float) -> list[float]:
+    """Positions as close as possible to ``values`` that are at least ``gap`` apart.
+
+    Used for the labels at the line ends: values that nearly coincide would otherwise be
+    printed on top of each other. The order of the values is kept."""
+    order = sorted(range(len(values)), key=lambda i: values[i])
+    clusters = [[values[i], [i]] for i in order]          # [centre, members]
+    merged = True
+    while merged:
+        merged = False
+        for a in range(len(clusters) - 1):
+            (ca, ma), (cb, mb) = clusters[a], clusters[a + 1]
+            if (cb - (len(mb) - 1) * gap / 2) - (ca + (len(ma) - 1) * gap / 2) < gap:
+                n = len(ma) + len(mb)
+                clusters[a:a + 2] = [[(ca * len(ma) + cb * len(mb)) / n, ma + mb]]
+                merged = True
+                break
+    out = [0.0] * len(values)
+    for centre, members in clusters:
+        for j, i in enumerate(members):
+            out[i] = centre + (j - (len(members) - 1) / 2) * gap
+    return out
+
+
 def figure_speedup(rows: list[dict[str, Any]], method: str, path: str) -> bool:
     """Speed-up over the reference implementations against problem size."""
     import matplotlib
@@ -578,25 +604,29 @@ def figure_speedup(rows: list[dict[str, Any]], method: str, path: str) -> bool:
     ax.axhline(1.0, color=AXIS, linewidth=1.0)
     ax.text(len(cases) - 0.55, 1.0, "parity", fontsize=8, color=INK2, va="bottom", ha="right")
     xs = list(range(len(cases)))
+    top = max(y for _l, ys in data for y in ys if y)
+    ymax = max(1.2, top * 1.15)
+    ends = []
     for i, (label, ys) in enumerate(data):
         pts = [(x, y) for x, y in zip(xs, ys) if y]
         ax.plot([p[0] for p in pts], [p[1] for p in pts], color=SERIES[i], linewidth=2.0,
                 marker="o", markersize=7, markeredgecolor="#ffffff", markeredgewidth=2.0,
                 solid_joinstyle="round", solid_capstyle="round", label=label, zorder=3)
         if pts:                      # label the last point only
-            ax.annotate(f"{pts[-1][1]:.2f}x", pts[-1], textcoords="offset points", xytext=(9, 0),
-                        fontsize=8.5, color=INK, va="center")
+            ends.append(pts[-1])
+    # one text line is about 6 % of the axis height: keep the end labels that far apart
+    for (x, y), ylab in zip(ends, _spread([p[1] for p in ends], 0.062 * ymax)):
+        ax.text(x + 0.09, ylab, f"{y:.2f}x", fontsize=8.5, color=INK, va="center", ha="left")
     ax.set_xticks(xs)
     ax.set_xticklabels([f"{k[2]}\n{k[3]}" for k in cases], fontsize=8, color=INK)
     ax.set_xlim(-0.4, len(cases) - 0.35)
-    top = max(y for _l, ys in data for y in ys if y)
-    ax.set_ylim(0, max(1.2, top * 1.15))
+    ax.set_ylim(0, ymax)
     ax.set_ylabel("speed-up (ratio of warm medians)", fontsize=8.5, color=INK2)
     what = {"df-mp2": "DF-MP2 correlation step", "df-rhf": "DF-RHF", "df-rks": "DF-RKS",
             "ccsd": "CCSD", "df-ccsd": "DF-CCSD"}.get(method, method)
     ax.set_title(f"{what}: HyperQC relative to the reference implementations", fontsize=11.5,
                  color=INK, loc="left", fontweight="bold", pad=30)
-    ax.text(0.0, 1.035, "Systems ordered by problem size; above 1 HyperQC is faster. "
+    ax.text(0.0, 1.035, "Ordered by formal operation count; above 1 HyperQC is faster. "
             "Same machine, same inputs.", transform=ax.transAxes, fontsize=8.5, color=INK2)
     ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.16), frameon=False, fontsize=8.5,
               ncol=1 if len(data) > 2 else 2, labelcolor=INK2)

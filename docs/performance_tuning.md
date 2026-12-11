@@ -6,8 +6,10 @@ effects are general, the numbers are not.
 ## 1. Check the BLAS kernels PySCF is using
 
 PySCF's manylinux wheels bundle OpenBLAS 0.3.3. It does not recognise CPUs released after it
-and then selects very old kernels. On the reference CPU (Zen 3+) DF-MP2 on ten water molecules
-takes about 3 s with the kernels chosen by default and about 1.2 s with AVX2 kernels.
+and then selects very old kernels. On the reference CPU (Zen 3+) the DF-MP2 step of
+anthracene/cc-pVTZ takes 12.9 s with the kernels chosen by default and 8.3 s with AVX2
+kernels (coronene/cc-pVDZ: 12.3 s and 7.6 s); small systems gain little
+(`reports/benchmarks/mp2.md`).
 
 ```bash
 hyperqc doctor                       # reports the problem if present
@@ -26,8 +28,10 @@ that NumPy and SciPy bring. By default all of them use every hardware thread.
   nearly ten times faster for a 120-function system and about 1.5 times faster at 480
   functions. HyperQC's SCF wrapper applies this automatically
   (`tuning["scf_blas_threads"]` overrides). Outside HyperQC: `OPENBLAS_NUM_THREADS=1`.
-- **DF-MP2, CCSD.** Not affected: their heavy BLAS calls go through PySCF's own
-  single-threaded OpenBLAS inside OpenMP loops.
+- **DF-MP2.** A smaller effect in the same direction: with one BLAS thread PySCF's DF-MP2 step
+  ran 1 % to 22 % faster (water10/cc-pVDZ 1.53 s to 1.19 s, anthracene/cc-pVTZ 8.32 s to
+  7.55 s; the "tuned" rows of `reports/benchmarks/mp2.md`).
+- **CCSD.** Not measured with this setting.
 - **HyperQC's own linear algebra** limits BLAS pools to physical cores: with all 8 hardware
   threads a Cholesky factorisation took 0.14-0.87 s erratically, with 4 threads 0.03-0.05 s.
 - `hyperqc.configure(cpu_threads=N)` caps everything HyperQC starts.
