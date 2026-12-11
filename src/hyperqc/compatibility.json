@@ -1,0 +1,361 @@
+{
+ "hyperqc_version": "0.1.0.dev0",
+ "statuses": {
+  "fully_accelerated": "Fully accelerated",
+  "partially_accelerated": "Partially accelerated",
+  "gpu4pyscf_delegated": "GPU4PySCF delegated",
+  "cpu_fallback": "CPU fallback",
+  "experimental": "Experimental",
+  "implemented_untested": "Implemented but untested",
+  "unsupported": "Unsupported"
+ },
+ "methods": [
+  {
+   "id": "df-rmp2",
+   "family": "MP2",
+   "method": "DF-MP2 / RI-MP2 energy, restricted",
+   "classes": [
+    "pyscf.mp.dfmp2.DFRMP2"
+   ],
+   "status": "fully_accelerated",
+   "devices": [
+    "cpu",
+    "cuda",
+    "hybrid"
+   ],
+   "precision": [
+    "strict",
+    "balanced",
+    "experimental_fast"
+   ],
+   "out_of_core": true,
+   "notes": "Frozen core, SCS components, amplitudes (float64) and density matrices. Small jobs are handed to PySCF by device='auto'. Periodic, complex-orbital, force_outcore and user-supplied-integral runs fall back to PySCF with a warning.",
+   "tests": "tests/test_mp2.py, tests/test_integrals.py"
+  },
+  {
+   "id": "df-rmp2-grad",
+   "family": "MP2",
+   "method": "DF-MP2 gradients and relaxed densities",
+   "classes": [],
+   "status": "cpu_fallback",
+   "devices": [
+    "cpu"
+   ],
+   "precision": [
+    "strict"
+   ],
+   "notes": "PySCF's code runs from the adapter object; not covered by tests."
+  },
+  {
+   "id": "df-ump2",
+   "family": "MP2",
+   "method": "DF-MP2, unrestricted",
+   "classes": [
+    "pyscf.mp.dfump2.DFUMP2"
+   ],
+   "status": "cpu_fallback",
+   "devices": [
+    "cpu"
+   ],
+   "precision": [
+    "strict"
+   ],
+   "notes": "Next MP2 target: same pair kernel with two spin blocks."
+  },
+  {
+   "id": "mp2-conventional",
+   "family": "MP2",
+   "method": "Conventional MP2 (four-index integrals)",
+   "classes": [
+    "pyscf.mp.mp2.RMP2",
+    "pyscf.mp.ump2.UMP2",
+    "pyscf.mp.gmp2.GMP2"
+   ],
+   "status": "cpu_fallback",
+   "devices": [
+    "cpu"
+   ],
+   "precision": [
+    "strict"
+   ],
+   "notes": "Use density fitting (mp.dfmp2.DFMP2) for the accelerated path."
+  },
+  {
+   "id": "rhf",
+   "family": "SCF",
+   "method": "RHF and DF-RHF",
+   "classes": [
+    "pyscf.scf.hf.RHF"
+   ],
+   "status": "gpu4pyscf_delegated",
+   "devices": [
+    "cpu",
+    "cuda"
+   ],
+   "precision": [
+    "strict"
+   ],
+   "notes": "Delegated to GPU4PySCF above a measured size threshold when it is installed; otherwise stock PySCF under HyperQC's thread budget. Results are copied back as NumPy arrays.",
+   "tests": "tests/test_scf_adapter.py"
+  },
+  {
+   "id": "uhf",
+   "family": "SCF",
+   "method": "UHF and DF-UHF",
+   "classes": [
+    "pyscf.scf.uhf.UHF"
+   ],
+   "status": "gpu4pyscf_delegated",
+   "devices": [
+    "cpu",
+    "cuda"
+   ],
+   "precision": [
+    "strict"
+   ],
+   "notes": "Delegated to GPU4PySCF above a measured size threshold when it is installed; otherwise stock PySCF under HyperQC's thread budget. Results are copied back as NumPy arrays.",
+   "tests": "tests/test_scf_adapter.py"
+  },
+  {
+   "id": "rks",
+   "family": "SCF",
+   "method": "RKS and DF-RKS (LDA, GGA, hybrid)",
+   "classes": [
+    "pyscf.dft.rks.RKS"
+   ],
+   "status": "gpu4pyscf_delegated",
+   "devices": [
+    "cpu",
+    "cuda"
+   ],
+   "precision": [
+    "strict"
+   ],
+   "notes": "Delegated to GPU4PySCF above a measured size threshold when it is installed; otherwise stock PySCF under HyperQC's thread budget. Results are copied back as NumPy arrays. gpu4pyscf-libxc 0.9.0 crashed on hybrid functionals on the reference machine; use another version.",
+   "tests": "tests/test_scf_adapter.py"
+  },
+  {
+   "id": "uks",
+   "family": "SCF",
+   "method": "UKS and DF-UKS",
+   "classes": [
+    "pyscf.dft.uks.UKS"
+   ],
+   "status": "implemented_untested",
+   "devices": [
+    "cpu",
+    "cuda"
+   ],
+   "precision": [
+    "strict"
+   ],
+   "notes": "Same delegation code as RKS; no test yet."
+  },
+  {
+   "id": "scf-other",
+   "family": "SCF",
+   "method": "ROHF, ROKS, GHF, GKS, relativistic (DHF, X2C), solvent-wrapped SCF",
+   "classes": [
+    "pyscf.scf.rohf.ROHF",
+    "pyscf.dft.roks.ROKS",
+    "pyscf.scf.ghf.GHF",
+    "pyscf.dft.gks.GKS",
+    "pyscf.scf.dhf.DHF",
+    "pyscf.scf.hf.SCF"
+   ],
+   "status": "implemented_untested",
+   "devices": [
+    "cpu",
+    "cuda"
+   ],
+   "precision": [
+    "strict"
+   ],
+   "notes": "The adapter tries GPU4PySCF's conversion and runs PySCF if that fails; none of these classes is covered by tests."
+  },
+  {
+   "id": "ccsd",
+   "family": "Coupled cluster",
+   "method": "CCSD, CCSD(T), lambda, density matrices",
+   "classes": [
+    "pyscf.cc.ccsd.CCSD",
+    "pyscf.cc.uccsd.UCCSD",
+    "pyscf.cc.gccsd.GCCSD",
+    "pyscf.cc.dfccsd.RCCSD"
+   ],
+   "status": "cpu_fallback",
+   "devices": [
+    "cpu"
+   ],
+   "precision": [
+    "strict"
+   ],
+   "notes": "No HyperQC kernel yet. In-VRAM canonical CCSD stops near 170-200 virtual orbitals on a 6 GB card; a tiled ladder contraction is the planned first step."
+  },
+  {
+   "id": "eom-cc",
+   "family": "Coupled cluster",
+   "method": "EOM-CCSD (IP, EA, EE, SF)",
+   "classes": [
+    "pyscf.cc.eom_rccsd.EOM",
+    "pyscf.cc.eom_uccsd.EOM",
+    "pyscf.cc.eom_gccsd.EOM"
+   ],
+   "status": "cpu_fallback",
+   "devices": [
+    "cpu"
+   ],
+   "precision": [
+    "strict"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "tdscf",
+   "family": "Excited states",
+   "method": "TDHF, TDA, TDDFT",
+   "classes": [
+    "pyscf.tdscf.rhf.TDBase",
+    "pyscf.tdscf.rhf.TDA",
+    "pyscf.tdscf.rhf.TDHF"
+   ],
+   "status": "cpu_fallback",
+   "devices": [
+    "cpu"
+   ],
+   "precision": [
+    "strict"
+   ],
+   "notes": "GPU4PySCF has TDDFT; delegation is not wired up."
+  },
+  {
+   "id": "mcscf",
+   "family": "Multireference",
+   "method": "CASCI, CASSCF, NEVPT2",
+   "classes": [
+    "pyscf.mcscf.casci.CASBase",
+    "pyscf.mcscf.casci.CASCI",
+    "pyscf.mcscf.mc1step.CASSCF"
+   ],
+   "status": "cpu_fallback",
+   "devices": [
+    "cpu"
+   ],
+   "precision": [
+    "strict"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "ci",
+   "family": "Configuration interaction",
+   "method": "CISD, FCI, selected CI",
+   "classes": [
+    "pyscf.ci.cisd.CISD",
+    "pyscf.ci.ucisd.UCISD",
+    "pyscf.ci.gcisd.GCISD",
+    "pyscf.fci.direct_spin1.FCIBase"
+   ],
+   "status": "cpu_fallback",
+   "devices": [
+    "cpu"
+   ],
+   "precision": [
+    "strict"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "adc-gw",
+   "family": "Green's function methods",
+   "method": "ADC(2), ADC(3), GW, RPA",
+   "classes": [
+    "pyscf.adc.radc.RADC",
+    "pyscf.adc.uadc.UADC",
+    "pyscf.gw.gw_ac.GWAC",
+    "pyscf.gw.rpa.RPA"
+   ],
+   "status": "cpu_fallback",
+   "devices": [
+    "cpu"
+   ],
+   "precision": [
+    "strict"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "grad-hess",
+   "family": "Properties",
+   "method": "Nuclear gradients, Hessians, NMR and other response properties",
+   "classes": [
+    "pyscf.grad.rhf.GradientsBase",
+    "pyscf.hessian.rhf.HessianBase"
+   ],
+   "status": "cpu_fallback",
+   "devices": [
+    "cpu"
+   ],
+   "precision": [
+    "strict"
+   ],
+   "notes": "GPU4PySCF has gradients and Hessians for SCF; delegation is not wired up."
+  },
+  {
+   "id": "pbc",
+   "family": "Periodic systems",
+   "method": "All pyscf.pbc methods",
+   "classes": [
+    "pyscf.pbc.scf.hf.SCF",
+    "pyscf.pbc.mp.kmp2.KMP2",
+    "pyscf.pbc.cc.kccsd_rhf.RCCSD"
+   ],
+   "status": "cpu_fallback",
+   "devices": [
+    "cpu"
+   ],
+   "precision": [
+    "strict"
+   ],
+   "notes": "Periodic SCF objects are not delegated."
+  }
+ ],
+ "components": [
+  {
+   "id": "einsum",
+   "component": "hyperqc.backend.einsum / contract",
+   "status": "fully_accelerated",
+   "notes": "Pairwise contractions as GEMM on CPU, GPU or split across both; tiled to the VRAM budget; cuTENSOR for non-GEMM patterns. tests/test_contractions.py, tests/test_dispatcher.py"
+  },
+  {
+   "id": "memory",
+   "component": "Hierarchical memory (VRAM, RAM, pinned, disk)",
+   "status": "fully_accelerated",
+   "notes": "Budgets, reservations, tiled tensors, device tile cache with eviction, memory-mapped out-of-core tensors. tests/test_memory.py"
+  },
+  {
+   "id": "scheduler",
+   "component": "Calibrated cost model and CPU+GPU work sharing",
+   "status": "fully_accelerated",
+   "notes": "tests/test_scheduler.py; used by the tensor backend and DF-MP2."
+  },
+  {
+   "id": "task-graph",
+   "component": "General task-dependency-graph executor",
+   "status": "unsupported",
+   "notes": "Not implemented. The two-device work queue covers the kernels that exist; a general graph executor is on the roadmap."
+  },
+  {
+   "id": "linalg-fft-sparse",
+   "component": "Accelerated eigensolvers, FFT, sparse kernels",
+   "status": "unsupported",
+   "notes": "Not implemented; dense eigenproblems run on SciPy or, inside delegated SCF, on GPU4PySCF's cuSOLVER path."
+  },
+  {
+   "id": "windows-native",
+   "component": "Native Windows (no WSL)",
+   "status": "implemented_untested",
+   "notes": "Pure-Python package with no POSIX-only calls on the CPU path, but the test suite has only been run under WSL2. GPU4PySCF has no Windows wheel."
+  }
+ ]
+}

@@ -11,6 +11,7 @@ from __future__ import annotations
 import ctypes
 import dataclasses
 import datetime as _dt
+import hashlib
 import json
 import os
 import platform
@@ -448,7 +449,9 @@ def _detect_gpus(notes: list[str], full: bool = False) -> tuple[list[GPUInfo], O
                 if len(cols) < 12:
                     continue
                 g = GPUInfo(
-                    index=_to_int(cols[0]) or 0, name=cols[1], uuid=cols[2],
+                    index=_to_int(cols[0]) or 0, name=cols[1],
+                    # device serial numbers do not belong in a shareable profile
+                    uuid="sha256:" + hashlib.sha256(cols[2].encode()).hexdigest()[:12],
                     driver_version=cols[3],
                     memory_total_bytes=int((_to_float(cols[4]) or 0) * 2**20),
                     memory_free_bytes=int((_to_float(cols[5]) or 0) * 2**20),
@@ -706,7 +709,6 @@ def detect(refresh: bool = False, storage_paths: Optional[list[str]] = None,
     if _cached is not None and not refresh and storage_paths is None and (
             _cached_full or not full):
         return _cached
-    import hashlib
     import tempfile
 
     notes: list[str] = []

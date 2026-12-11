@@ -1,0 +1,552 @@
+"""Turn the per-case records of a benchmark suite into JSON / CSV / Markdown / PNG.
+
+    python benchmarks/report.py reports/raw/mp2 --name mp2
+    python benchmarks/report.py reports/raw/scf --name scf --out reports/benchmarks
+
+Nothing is measured here and nothing is filtered: every record found in the
+input directory appears in the tables, failed cases included.  Speed-ups are
+ratios of *warm medians*; the cold run (library loading, CUDA context, kernel
+compilation) is listed in its own column.
+
+Reference engines for the ratios (when present in the same suite):
+
+* ``pyscf@stock``     PySCF exactly as installed
+* ``pyscf``           PySCF with AVX2 BLAS kernels (``OPENBLAS_CORETYPE=Haswell``)
+* ``pyscf@tuned``     AVX2 kernels and one NumPy/SciPy BLAS thread
+* "best PySCF"        the fastest of the PySCF records present for the same case
+* ``gpu4pyscf``       GPU4PySCF, float64
+* ``gpu4pyscf-fp32``  GPU4PySCF, float32 (compared against HyperQC's verified float32 mode only)
+
+Energies are compared with the ``pyscf`` record of the same case (``pyscf@stock``
+if that is the only CPU record).
+"""
+from __future__ import annotations
+
+import argparse
+import csv
+import glob
+import json
+import math
+import os
+import statistics
+import time
+from typing import Any, Optional
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+ENGINE_ORDER = ["pyscf@stock", "pyscf", "pyscf@tuned", "gpu4pyscf", "gpu4pyscf-fp32", "hyperqc-cpu",
+                "hyperqc-cuda", "hyperqc-hybrid", "hyperqc-auto", "hyperqc-balanced",
+                "hyperqc-fast"]
+ENGINE_NAMES = {
+    "pyscf@stock": "PySCF (as installed)", "pyscf": "PySCF (AVX2 BLAS kernels)",
+    "pyscf@tuned": "PySCF (tuned: AVX2 kernels, 1 BLAS thread)",
+    "gpu4pyscf": "GPU4PySCF", "gpu4pyscf-fp32": "GPU4PySCF FP32",
+    "hyperqc-cpu": "HyperQC cpu", "hyperqc-cuda": "HyperQC cuda",
+    "hyperqc-hybrid": "HyperQC hybrid", "hyperqc-auto": "HyperQC auto",
+    "hyperqc-balanced": "HyperQC balanced (FP32, verified)",
+    "hyperqc-fast": "HyperQC experimental_fast",
+}
+# colours: the documented reference palette of the plotting guideline in use
+ACCENT, MUTED = "#257de0", "#c2c2c2"
+SERIES = ["#257de0", "#f47230", "#00b894"]
+INK, INK2, GRID, AXIS = "#191919", "#666666", "#e7e7e7", "#c2c2c2"
+
+
+# ------------------------------------------------------------------- loading
+def _engine_key(case: dict[str, Any]) -> str:
+    key = case["engine"]
+    if case.get("variant"):
+        key += "@" + case["variant"]
+    return key
+
+
+def _limits_tag(case: dict[str, Any]) -> str:
+    parts = []
+    if case.get("vram_limit_gb"):
+        parts.append(f"VRAM {case['vram_limit_gb']:g} GiB")
+    if case.get("ram_limit_gb"):
+        parts.append(f"RAM {case['ram_limit_gb']:g} GiB")
+    return ", ".join(parts)
+
+
+def _hyperqc_summary(run: dict[str, Any]) -> str:
+    info = run.get("hyperqc_info") or {}
+    if not info:
+        return ""
+    if info.get("route") == "pyscf":
+        return "handed to PySCF (small problem)"
+    if "pairs" in info:
+        pr, ig = info["pairs"], info.get("integrals", {})
+        bits = [f"pairs: {pr.get('device')}"]
+        part = pr.get("partition") or {}
+        if pr.get("device") == "hybrid" and part:
+            bits[-1] += f" (CPU {100 * part.get('cpu_fraction', 0):.0f} % / GPU " \
+                        f"{100 * part.get('gpu_fraction', 0):.0f} %)"
+        if pr.get("gpu_gemm_dtype"):
+            bits.append(str(pr["gpu_gemm_dtype"]))
+        if pr.get("reverted"):
+            bits.append("reverted to float64")
+        ver = pr.get("verification")
+        if ver:
+            bits.append(f"verified bound {ver.get('error_bound_total', float('nan')):.1e} Eh")
+        if ig:
+            bits.append(f"B in {ig.get('home')}")
+        cache = pr.get("tile_cache") or {}
+        if cache.get("evictions"):
+            bits.append(f"{cache['evictions']} tile evictions")
+        return "; ".join(bits)
+    if "engine" in info:                       # SCF adapter
+        return f"ran on {info['engine']}: {info.get('reason', '')}"
+    return ""
+
+
+def load(directory: str) -> list[dict[str, Any]]:
+    rows = []
+    for path in sorted(glob.glob(os.path.join(directory, "*.json"))):
+        if os.path.basename(path).startswith("_"):
+            continue
+        with open(path, encoding="utf-8") as fh:
+            rec = json.load(fh)
+        case = rec.get("case", {})
+        mol = rec.get("mol", {})
+        warm = rec.get("warm", {})
+        res = rec.get("resources", {})
+        runs = rec.get("runs") or [{}]
+        row = {
+            "file": os.path.basename(path),
+            "system": case.get("system"), "basis": case.get("basis"),
+            "method": case.get("method"), "xc": case.get("xc"),
+            "engine": _engine_key(case), "limits": _limits_tag(case),
+            "frozen_core": case.get("frozen_core"),
+            "nao": mol.get("nao"), "nocc": mol.get("nocc_active", mol.get("nocc")),
+            "nvir": mol.get("nvir"), "naux": mol.get("naux"),
+            "cold_s": rec.get("cold_s"), "warm_median_s": warm.get("median_s"),
+            "warm_min_s": warm.get("min_s"), "warm_max_s": warm.get("max_s"),
+            "warm_stdev_s": warm.get("stdev_s"), "warm_n": warm.get("n"),
+            "energy": rec.get("energy"), "e_corr": runs[-1].get("e_corr"),
+            "converged": runs[-1].get("converged"), "cycles": runs[-1].get("cycles"),
+            "rss_peak_gib": (res.get("rss_peak_bytes") or 0) / 2**30 or None,
+            "vram_peak_gib": (res.get("vram_peak_bytes") or 0) / 2**30 or None,
+            "vram_baseline_gib": (res.get("vram_baseline_bytes") or 0) / 2**30 or None,
+            "gpu_energy_j": res.get("gpu_energy_j"),
+            "loadavg_start": (rec.get("loadavg_start") or [None])[0],
+            "openblas_coretype": rec.get("env", {}).get("OPENBLAS_CORETYPE"),
+            "openblas_num_threads": rec.get("env", {}).get("OPENBLAS_NUM_THREADS"),
+            "what_ran": _hyperqc_summary(runs[-1]),
+            "error": rec.get("error"), "started": rec.get("started"),
+            "versions": rec.get("versions", {}), "notes": mol.get("notes", []),
+        }
+        rows.append(row)
+    return rows
+
+
+def case_key(row: dict[str, Any]) -> tuple:
+    return (row["method"], row["xc"] or "", row["system"], row["basis"])
+
+
+def derive(rows: list[dict[str, Any]]) -> None:
+    """Add speed-ups and energy deviations relative to the reference engines."""
+    groups: dict[tuple, dict[str, dict[str, Any]]] = {}
+    for r in rows:
+        if not r["limits"]:
+            groups.setdefault(case_key(r), {})[r["engine"]] = r
+    for r in rows:
+        ref = groups.get(case_key(r), {})
+        t = r["warm_median_s"]
+        for name, col in (("pyscf", "speedup_vs_pyscf"), ("pyscf@stock", "speedup_vs_pyscf_stock"),
+                          ("pyscf@tuned", "speedup_vs_pyscf_tuned"),
+                          ("gpu4pyscf", "speedup_vs_gpu4pyscf"),
+                          ("gpu4pyscf-fp32", "speedup_vs_gpu4pyscf_fp32")):
+            base = ref.get(name, {}).get("warm_median_s")
+            r[col] = (base / t) if (base and t) else None
+        cpu = ref.get("pyscf") or ref.get("pyscf@tuned") or ref.get("pyscf@stock") or {}
+        best = [ref[n]["warm_median_s"] for n in ("pyscf", "pyscf@tuned", "pyscf@stock")
+                if ref.get(n, {}).get("warm_median_s")]
+        r["speedup_vs_best_pyscf"] = (min(best) / t) if (best and t) else None
+        e0 = cpu.get("energy")
+        r["delta_e"] = (r["energy"] - e0) if (e0 is not None and r["energy"] is not None) else None
+
+
+def problem_size(row: dict[str, Any]) -> float:
+    if row.get("naux") and row.get("nocc") and row.get("nvir"):
+        return float(row["nocc"]) ** 2 * float(row["nvir"]) ** 2 * float(row["naux"])
+    return float(row.get("nao") or 0) ** 3
+
+
+# ------------------------------------------------------------------ markdown
+def _f(x: Optional[float], fmt: str = "{:.3f}") -> str:
+    return "–" if x is None or (isinstance(x, float) and math.isnan(x)) else fmt.format(x)
+
+
+def _engine_rank(name: str) -> int:
+    return ENGINE_ORDER.index(name) if name in ENGINE_ORDER else len(ENGINE_ORDER)
+
+
+def _hardware_line() -> str:
+    path = os.path.join(ROOT, "reports", "hardware_profile_wsl.json")
+    try:
+        with open(path, encoding="utf-8") as fh:
+            hw = json.load(fh)
+        cpu = hw.get("cpu", {})
+        gpus = hw.get("gpus") or [{}]
+        mem = hw.get("memory", {})
+        system = str(hw.get('os_name', '')).strip()
+        if hw.get("is_wsl"):
+            system += " under WSL2"
+        return (f"{cpu.get('model', 'CPU ?')} ({cpu.get('physical_cores', '?')} cores / "
+                f"{cpu.get('logical_cores', '?')} threads), "
+                f"{(mem.get('total_bytes') or 0) / 2**30:.1f} GiB RAM visible to the OS, "
+                f"{gpus[0].get('name', 'GPU ?')} "
+                f"({(gpus[0].get('memory_total_bytes') or 0) / 2**30:.0f} GiB VRAM), {system}")
+    except (OSError, ValueError, AttributeError, IndexError):
+        return "see reports/hardware_profile_*.md"
+
+
+def geomean(values: list[float]) -> Optional[float]:
+    vals = [v for v in values if v and v > 0]
+    return math.exp(statistics.fmean(math.log(v) for v in vals)) if vals else None
+
+
+def markdown(rows: list[dict[str, Any]], name: str, suite: dict[str, Any],
+             figures: list[tuple[str, str]]) -> str:
+    out: list[str] = []
+    ok = [r for r in rows if not r["error"]]
+    versions = next((r["versions"] for r in ok if r["versions"]), {})
+    out.append(f"# Benchmark suite `{name}`\n")
+    if suite.get("description"):
+        out.append(suite["description"][0].upper() + suite["description"][1:] + ".\n")
+    out.append(f"- Generated {time.strftime('%Y-%m-%d %H:%M')} from {len(rows)} case records "
+               f"({len(rows) - len(ok)} failed); measured "
+               f"{min((r['started'] or '') for r in rows)[:10]}.")
+    out.append(f"- Hardware: {_hardware_line()}.")
+    out.append("- Software: " + ", ".join(f"{k} {v}" for k, v in versions.items()
+                                          if v and k not in ("platform",)) + ".")
+    out.append("- Protocol: one process per case, cases strictly sequential; one cold run, then "
+               f"{suite.get('repeats', 'n')} warm runs with a fresh method object each; times are "
+               "wall-clock seconds. Speed-ups are ratios of warm medians (>1: faster than the "
+               "reference).")
+    mp2 = any(r["method"] == "df-mp2" for r in rows)
+    if mp2:
+        out.append("- DF-MP2: only the correlation step is timed (three-centre integrals, "
+                   "transformation, fit, pair energies; no amplitudes stored) on a converged "
+                   "DF-RHF reference computed beforehand with PySCF; identical RI basis and "
+                   "frozen core for every engine.")
+    for note in sorted({n for r in rows for n in r["notes"]}):
+        out.append(f"- Note: {note}.")
+    loads = [r["loadavg_start"] for r in ok if r["loadavg_start"] is not None]
+    if loads:
+        out.append(f"- 1-minute load average when the cases started: median "
+                   f"{statistics.median(loads):.2f}, maximum {max(loads):.2f} "
+                   "(a shared laptop: expect run-to-run scatter of several percent, more for "
+                   "sub-second cases; min and max are listed for that reason).")
+    out.append("")
+    for title, fname in figures:
+        out.append(f"![{title}]({fname})\n")
+
+    # ---- summary of speed-ups
+    cases = sorted({case_key(r) for r in rows},
+                   key=lambda k: (k[0], k[1], min(problem_size(r) for r in rows
+                                                 if case_key(r) == k)))
+    by = {(case_key(r), r["engine"], r["limits"]): r for r in rows}
+    for method in sorted({k[0] for k in cases}):
+        mcases = [k for k in cases if k[0] == method]
+        out.append(f"## {method.upper()}: speed-up summary\n")
+        if method == "df-mp2":
+            cols = [("hyperqc-auto", "speedup_vs_pyscf_stock", "auto vs PySCF as installed"),
+                    ("hyperqc-auto", "speedup_vs_best_pyscf", "auto vs best PySCF"),
+                    ("hyperqc-auto", "speedup_vs_gpu4pyscf", "auto vs GPU4PySCF"),
+                    ("hyperqc-balanced", "speedup_vs_gpu4pyscf", "balanced vs GPU4PySCF"),
+                    ("hyperqc-balanced", "speedup_vs_gpu4pyscf_fp32", "balanced vs GPU4PySCF FP32"),
+                    ("gpu4pyscf", "speedup_vs_best_pyscf", "GPU4PySCF vs best PySCF")]
+        else:
+            cols = [("hyperqc-auto", "speedup_vs_pyscf_stock", "auto vs PySCF as installed"),
+                    ("hyperqc-auto", "speedup_vs_best_pyscf", "auto vs best PySCF"),
+                    ("hyperqc-auto", "speedup_vs_gpu4pyscf", "auto vs GPU4PySCF"),
+                    ("hyperqc-cpu", "speedup_vs_pyscf_stock", "cpu vs PySCF as installed"),
+                    ("gpu4pyscf", "speedup_vs_best_pyscf", "GPU4PySCF vs best PySCF")]
+        out.append("| system | basis | N_ao | " + " | ".join(c[2] for c in cols) + " |")
+        out.append("|---|---|---:|" + "---:|" * len(cols))
+        acc: dict[str, list[float]] = {c[2]: [] for c in cols}
+        for k in mcases:
+            any_row = next(r for r in rows if case_key(r) == k)
+            cells = []
+            for eng, col, label in cols:
+                v = (by.get((k, eng, "")) or {}).get(col)
+                cells.append(_f(v, "{:.2f}x"))
+                if v:
+                    acc[label].append(v)
+            label = k[2] + (f" ({k[1]})" if k[1] else "")
+            out.append(f"| {label} | {k[3]} | {any_row['nao'] or '–'} | " + " | ".join(cells) + " |")
+        out.append("| **geometric mean** | | | "
+                   + " | ".join(_f(geomean(acc[c[2]]), "**{:.2f}x**") for c in cols) + " |")
+        out.append("")
+        out.append("HyperQC *auto* computes in float64 throughout (precision `strict`); *balanced* "
+                   "runs the pair GEMMs in float32 and verifies a sample of pairs in float64 "
+                   "before accepting the result.\n" if method == "df-mp2" else "")
+
+        # ---- per-case tables
+        out.append(f"## {method.upper()}: all measurements\n")
+        for k in mcases:
+            crow = [r for r in rows if case_key(r) == k]
+            first = crow[0]
+            dims = f"N_ao = {first['nao']}"
+            if first.get("naux"):
+                dims += (f", active occupied = {first['nocc']}, virtual = {first['nvir']}, "
+                         f"N_aux = {first['naux']}")
+            out.append(f"### {k[2]} / {k[3]}" + (f" / {k[1]}" if k[1] else "") + f" ({dims})\n")
+            out.append("| engine | cold s | warm median s | min | max | vs best PySCF | "
+                       "vs GPU4PySCF | ΔE vs PySCF (Eh) | peak RSS GiB | peak VRAM GiB | what ran |")
+            out.append("|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|")
+            for r in sorted(crow, key=lambda r: (_engine_rank(r["engine"]), r["limits"])):
+                label = ENGINE_NAMES.get(r["engine"], r["engine"])
+                if r["limits"]:
+                    label += f" [{r['limits']}]"
+                if r["error"]:
+                    out.append(f"| {label} | – | – | – | – | – | – | – | – | – | "
+                               f"**failed**: {str(r['error'])[:120]} |")
+                    continue
+                gpu_ref = "speedup_vs_gpu4pyscf_fp32" if r["engine"] in (
+                    "hyperqc-balanced", "hyperqc-fast") and r.get("speedup_vs_gpu4pyscf_fp32") \
+                    else "speedup_vs_gpu4pyscf"
+                gtxt = _f(r.get(gpu_ref), "{:.2f}x")
+                if gpu_ref.endswith("fp32") and gtxt != "–":
+                    gtxt += " (FP32)"
+                out.append(
+                    f"| {label} | {_f(r['cold_s'], '{:.2f}')} | {_f(r['warm_median_s'])} | "
+                    f"{_f(r['warm_min_s'])} | {_f(r['warm_max_s'])} | "
+                    f"{_f(r.get('speedup_vs_best_pyscf'), '{:.2f}x')} | {gtxt} | "
+                    f"{_f(r.get('delta_e'), '{:+.1e}')} | {_f(r['rss_peak_gib'], '{:.2f}')} | "
+                    f"{_f(r['vram_peak_gib'], '{:.2f}')} | {r['what_ran']} |")
+            out.append("")
+    # ---- accuracy
+    out.append("## Accuracy\n")
+    out.append("| engine | cases | max \\|ΔE\\| vs PySCF (Eh) |")
+    out.append("|---|---:|---:|")
+    for eng in sorted({r["engine"] for r in ok}, key=_engine_rank):
+        d = [abs(r["delta_e"]) for r in ok if r["engine"] == eng and r.get("delta_e") is not None]
+        if d:
+            out.append(f"| {ENGINE_NAMES.get(eng, eng)} | {len(d)} | {max(d):.1e} |")
+    out.append("")
+    out.append("Peak VRAM is read from the device (all processes), so it includes whatever the "
+               "desktop session had allocated; peak RSS is this process' resident set.\n")
+    failed = [r for r in rows if r["error"]]
+    if failed:
+        out.append("## Failed cases\n")
+        for r in failed:
+            out.append(f"- `{r['file']}`: {r['error']}")
+        out.append("")
+    return "\n".join(out)
+
+
+# ------------------------------------------------------------------- figures
+def _style(ax: Any) -> None:
+    ax.set_facecolor("#ffffff")
+    for side in ("top", "right", "left"):
+        ax.spines[side].set_visible(False)
+    ax.spines["bottom"].set_color(AXIS)
+    ax.spines["bottom"].set_linewidth(1.0)
+    ax.tick_params(colors=INK2, length=0, labelsize=8)
+    ax.xaxis.grid(True, color=GRID, linewidth=1.0)
+    ax.set_axisbelow(True)
+
+
+def figure_times(rows: list[dict[str, Any]], method: str, path: str) -> bool:
+    """Small multiples: one panel per system, one bar per engine (warm median)."""
+    import matplotlib
+
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    from matplotlib.patches import FancyBboxPatch, Patch
+
+    sel = [r for r in rows if r["method"] == method and not r["error"] and not r["limits"]
+           and r["warm_median_s"]]
+    cases = sorted({case_key(r) for r in sel},
+                   key=lambda k: min(problem_size(r) for r in sel if case_key(r) == k))
+    if not cases:
+        return False
+    ncol = min(4, len(cases))
+    nrow = -(-len(cases) // ncol)
+    engines = sorted({r["engine"] for r in sel}, key=_engine_rank)
+    fig, axes = plt.subplots(nrow, ncol, figsize=(3.6 * ncol + 2.0, 0.27 * len(engines) * nrow
+                                                  + 1.0 * nrow + 1.3), squeeze=False)
+    fig.patch.set_facecolor("#ffffff")
+    for idx, k in enumerate(cases):
+        ax = axes[idx // ncol][idx % ncol]
+        _style(ax)
+        crow = {r["engine"]: r for r in sel if case_key(r) == k}
+        tmax = max(r["warm_max_s"] or r["warm_median_s"] for r in crow.values())
+        ax.set_xlim(0, tmax * 1.32)
+        ax.set_ylim(len(engines) - 0.5, -0.5)
+        for y, eng in enumerate(engines):
+            r = crow.get(eng)
+            if r is None:
+                continue
+            t = r["warm_median_s"]
+            colour = ACCENT if eng.startswith("hyperqc") else MUTED
+            pad = 0.02 * tmax
+            # rounded at the data end, square at the baseline (the left part is clipped)
+            ax.add_patch(FancyBboxPatch((-10 * pad, y - 0.31), t + 10 * pad, 0.62,
+                                        boxstyle=f"round,pad=0,rounding_size={min(pad, 0.3)}",
+                                        mutation_aspect=0.62 / max(pad, 1e-9) * 0.5,
+                                        facecolor=colour, edgecolor="none", clip_on=True))
+            if r["warm_min_s"] and r["warm_max_s"] and r["warm_max_s"] > r["warm_min_s"]:
+                ax.plot([r["warm_min_s"], r["warm_max_s"]], [y, y], color=INK, linewidth=1.0,
+                        solid_capstyle="butt")
+            ax.text(max(t, r["warm_max_s"] or t) + 1.5 * pad, y,
+                    f"{t:.2f} s" if t < 10 else f"{t:.1f} s",
+                    va="center", ha="left", fontsize=8, color=INK)
+        ax.set_yticks(range(len(engines)))
+        if idx % ncol == 0:
+            ax.set_yticklabels([ENGINE_NAMES.get(e, e) for e in engines], fontsize=8, color=INK)
+        else:
+            ax.set_yticklabels([])
+        first = next(iter(crow.values()))
+        title = f"{k[2]} / {k[3]}" + (f" / {k[1]}" if k[1] else "")
+        ax.set_title(f"{title}  ·  {first['nao']} AOs", fontsize=9, color=INK, loc="left", pad=6)
+        ax.set_xlabel("seconds", fontsize=8, color=INK2)
+    for idx in range(len(cases), nrow * ncol):
+        axes[idx // ncol][idx % ncol].set_visible(False)
+    what = {"df-mp2": "DF-MP2 correlation step", "df-rhf": "DF-RHF from scratch",
+            "df-rks": "DF-RKS from scratch"}.get(method, method)
+    fig.suptitle(f"{what}: warm wall time per engine", x=0.01, ha="left", fontsize=12,
+                 color=INK, fontweight="bold")
+    fig.text(0.01, 1 - 0.55 / fig.get_figheight(),
+             "Median of the warm runs; the thin black line spans the fastest and slowest warm run. "
+             "Each panel has its own time axis.", fontsize=8.5, color=INK2, ha="left", va="top")
+    fig.legend(handles=[Patch(facecolor=ACCENT, label="HyperQC"),
+                        Patch(facecolor=MUTED, label="PySCF / GPU4PySCF")],
+               loc="upper right", frameon=False, fontsize=8.5, ncol=2, labelcolor=INK2)
+    fig.tight_layout(rect=(0, 0, 1, 1 - 0.85 / fig.get_figheight()))
+    fig.savefig(path, dpi=160, facecolor="#ffffff")
+    plt.close(fig)
+    return True
+
+
+def figure_speedup(rows: list[dict[str, Any]], method: str, path: str) -> bool:
+    """Speed-up over the reference implementations against problem size."""
+    import matplotlib
+
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    sel = {(case_key(r), r["engine"]): r for r in rows
+           if r["method"] == method and not r["error"] and not r["limits"]}
+    cases = sorted({k for k, _e in sel}, key=lambda k: min(problem_size(r) for (kk, _e), r
+                                                           in sel.items() if kk == k))
+    if method == "df-mp2":
+        series = [("hyperqc-auto", "speedup_vs_gpu4pyscf", "HyperQC auto vs GPU4PySCF (both float64)"),
+                  ("hyperqc-balanced", "speedup_vs_gpu4pyscf_fp32",
+                   "HyperQC balanced vs GPU4PySCF FP32 (both float32)"),
+                  ("hyperqc-auto", "speedup_vs_best_pyscf",
+                   "HyperQC auto vs PySCF (best of its CPU configurations)")]
+    else:
+        series = [("hyperqc-auto", "speedup_vs_gpu4pyscf", "HyperQC auto vs GPU4PySCF"),
+                  ("hyperqc-auto", "speedup_vs_best_pyscf",
+                   "HyperQC auto vs PySCF (best of its CPU configurations)"),
+                  ("hyperqc-auto", "speedup_vs_pyscf_stock", "HyperQC auto vs PySCF as installed")]
+    data = []
+    for eng, col, label in series:
+        ys = [(sel.get((k, eng)) or {}).get(col) for k in cases]
+        if any(y for y in ys):
+            data.append((label, ys))
+    if not data or len(cases) < 2:
+        return False
+    fig, ax = plt.subplots(figsize=(max(7.0, 1.15 * len(cases) + 2.5), 4.3))
+    fig.patch.set_facecolor("#ffffff")
+    ax.set_facecolor("#ffffff")
+    for side in ("top", "right", "left"):
+        ax.spines[side].set_visible(False)
+    ax.spines["bottom"].set_color(AXIS)
+    ax.tick_params(colors=INK2, length=0, labelsize=8.5)
+    ax.yaxis.grid(True, color=GRID, linewidth=1.0)
+    ax.set_axisbelow(True)
+    ax.axhline(1.0, color=AXIS, linewidth=1.0)
+    ax.text(len(cases) - 0.55, 1.0, "parity", fontsize=8, color=INK2, va="bottom", ha="right")
+    xs = list(range(len(cases)))
+    for i, (label, ys) in enumerate(data):
+        pts = [(x, y) for x, y in zip(xs, ys) if y]
+        ax.plot([p[0] for p in pts], [p[1] for p in pts], color=SERIES[i], linewidth=2.0,
+                marker="o", markersize=7, markeredgecolor="#ffffff", markeredgewidth=2.0,
+                solid_joinstyle="round", solid_capstyle="round", label=label, zorder=3)
+        if pts:                      # label the last point only
+            ax.annotate(f"{pts[-1][1]:.2f}x", pts[-1], textcoords="offset points", xytext=(9, 0),
+                        fontsize=8.5, color=INK, va="center")
+    ax.set_xticks(xs)
+    ax.set_xticklabels([f"{k[2]}\n{k[3]}" for k in cases], fontsize=8, color=INK)
+    ax.set_xlim(-0.4, len(cases) - 0.35)
+    top = max(y for _l, ys in data for y in ys if y)
+    ax.set_ylim(0, max(1.2, top * 1.15))
+    ax.set_ylabel("speed-up (ratio of warm medians)", fontsize=8.5, color=INK2)
+    what = {"df-mp2": "DF-MP2 correlation step", "df-rhf": "DF-RHF", "df-rks": "DF-RKS"}.get(
+        method, method)
+    ax.set_title(f"{what}: HyperQC relative to the reference implementations", fontsize=11.5,
+                 color=INK, loc="left", fontweight="bold", pad=30)
+    ax.text(0.0, 1.035, "Systems ordered by problem size; above 1 HyperQC is faster. "
+            "Same machine, same inputs.", transform=ax.transAxes, fontsize=8.5, color=INK2)
+    ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.16), frameon=False, fontsize=8.5,
+              ncol=1 if len(data) > 2 else 2, labelcolor=INK2)
+    fig.tight_layout()
+    fig.savefig(path, dpi=160, facecolor="#ffffff")
+    plt.close(fig)
+    return True
+
+
+# ---------------------------------------------------------------------- main
+CSV_COLUMNS = ["method", "xc", "system", "basis", "engine", "limits", "nao", "nocc", "nvir", "naux",
+               "cold_s", "warm_median_s", "warm_min_s", "warm_max_s", "warm_stdev_s", "warm_n",
+               "speedup_vs_pyscf", "speedup_vs_pyscf_stock", "speedup_vs_pyscf_tuned",
+               "speedup_vs_best_pyscf", "speedup_vs_gpu4pyscf",
+               "speedup_vs_gpu4pyscf_fp32", "energy", "e_corr", "delta_e", "converged", "cycles",
+               "rss_peak_gib", "vram_peak_gib", "vram_baseline_gib", "gpu_energy_j",
+               "loadavg_start", "openblas_coretype", "what_ran", "error", "started", "file"]
+
+
+def main(argv: Optional[list[str]] = None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("directory", help="directory with the per-case JSON records")
+    ap.add_argument("--name", default=None, help="report name (default: directory name)")
+    ap.add_argument("--out", default=os.path.join(ROOT, "reports", "benchmarks"))
+    ap.add_argument("--no-figures", action="store_true")
+    args = ap.parse_args(argv)
+    name = args.name or os.path.basename(os.path.normpath(args.directory))
+    rows = load(args.directory)
+    if not rows:
+        raise SystemExit(f"no case records in {args.directory}")
+    derive(rows)
+    suite: dict[str, Any] = {}
+    try:
+        with open(os.path.join(args.directory, "_suite.json"), encoding="utf-8") as fh:
+            suite = json.load(fh)
+    except (OSError, ValueError):
+        pass
+    os.makedirs(args.out, exist_ok=True)
+    figures: list[tuple[str, str]] = []
+    if not args.no_figures:
+        try:
+            for method in sorted({r["method"] for r in rows}):
+                f1 = f"{name}_{method}_times.png"
+                if figure_times(rows, method, os.path.join(args.out, f1)):
+                    figures.append((f"{method}: warm wall time per engine", f1))
+                f2 = f"{name}_{method}_speedup.png"
+                if figure_speedup(rows, method, os.path.join(args.out, f2)):
+                    figures.append((f"{method}: speed-up against problem size", f2))
+        except ImportError:
+            print("matplotlib is not installed: figures skipped")
+    public = [{k: v for k, v in r.items() if k not in ("versions",)} for r in rows]
+    with open(os.path.join(args.out, f"{name}.json"), "w", encoding="utf-8") as fh:
+        json.dump({"name": name, "suite": suite,
+                   "versions": next((r["versions"] for r in rows if r["versions"]), {}),
+                   "rows": public}, fh, indent=1)
+    with open(os.path.join(args.out, f"{name}.csv"), "w", encoding="utf-8", newline="") as fh:
+        w = csv.DictWriter(fh, fieldnames=CSV_COLUMNS, extrasaction="ignore")
+        w.writeheader()
+        w.writerows(rows)
+    with open(os.path.join(args.out, f"{name}.md"), "w", encoding="utf-8", newline="\n") as fh:
+        fh.write(markdown(rows, name, suite, figures))
+    print(f"{len(rows)} records -> {os.path.join(args.out, name)}.{{md,json,csv}}"
+          + (f" + {len(figures)} figure(s)" if figures else ""))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

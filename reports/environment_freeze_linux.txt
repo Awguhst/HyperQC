@@ -7,7 +7,7 @@ cycler==0.12.1
 fonttools==4.69.1
 geometric==1.1.1
 gpu4pyscf-cuda12x==1.9.3
-gpu4pyscf-libxc-cuda12x==0.9.0
+gpu4pyscf-libxc-cuda12x==0.8.1
 h5py==3.16.0
 # Editable Git install with no remote (hyperqc==0.1.0.dev0)
 -e /mnt/c/Users/<user>/Desktop/HyperQC

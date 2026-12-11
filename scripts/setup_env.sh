@@ -39,7 +39,10 @@ if [[ "$HAVE_GPU" == "1" ]]; then
     echo "[setup] NVIDIA GPU detected -> installing CUDA 12 stack"
     "$PIP" install "cupy-cuda12x[ctk]>=13.3" "cutensor-cu12>=2.0"
     # GPU4PySCF is an optional delegation target and the benchmark baseline.
-    "$PIP" install "gpu4pyscf-cuda12x" || \
+    # Its XC library is pinned: gpu4pyscf-libxc-cuda12x 0.9.0 crashed with a
+    # segmentation fault on hybrid functionals (hyb_gga_xc_b3lyp) on the
+    # reference machine, in GPU4PySCF's own code path; 0.8.1 works.
+    "$PIP" install "gpu4pyscf-cuda12x" "gpu4pyscf-libxc-cuda12x==0.8.1" || \
         echo "[setup] WARNING: gpu4pyscf-cuda12x failed to install; GPU4PySCF delegation disabled"
     # GPU4PySCF (lib/cusolver.py) dlopen()s cuSOLVER by its *unversioned* name
     # "libcusolver.so".  NVIDIA's pip wheels only ship "libcusolver.so.11", so

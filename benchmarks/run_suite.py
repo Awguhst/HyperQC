@@ -15,6 +15,10 @@ Engine names may carry an environment variant, ``engine@variant``:
 
 ``@stock``   the BLAS kernel selection is left to the library (no
              ``OPENBLAS_CORETYPE``): what a plain ``pip install pyscf`` gives.
+``@tuned``   the best CPU configuration found for PySCF on the reference
+             machine: AVX2 BLAS kernels and ``OPENBLAS_NUM_THREADS=1`` (PySCF's
+             OpenMP kernels keep all their threads).  This is the "PySCF with
+             optimised CPU libraries" baseline.
 (no suffix)  the environment the suite itself was started in; under
              ``scripts/wsl_run.sh`` that means ``OPENBLAS_CORETYPE=Haswell`` on
              AVX2 CPUs that PySCF's bundled OpenBLAS does not recognise.
@@ -35,9 +39,10 @@ from typing import Any, Optional
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
-MP2_ENGINES = ("pyscf@stock", "pyscf", "gpu4pyscf", "gpu4pyscf-fp32", "hyperqc-cpu",
-               "hyperqc-cuda", "hyperqc-hybrid", "hyperqc-auto", "hyperqc-balanced")
-SCF_ENGINES = ("pyscf@stock", "pyscf", "gpu4pyscf", "hyperqc-auto")
+MP2_ENGINES = ("pyscf@stock", "pyscf", "pyscf@tuned", "gpu4pyscf", "gpu4pyscf-fp32",
+               "hyperqc-cpu", "hyperqc-cuda", "hyperqc-hybrid", "hyperqc-auto",
+               "hyperqc-balanced")
+SCF_ENGINES = ("pyscf@stock", "pyscf", "pyscf@tuned", "gpu4pyscf", "hyperqc-cpu", "hyperqc-auto")
 
 
 @dataclasses.dataclass(frozen=True)
@@ -81,7 +86,7 @@ SUITES: dict[str, tuple[str, list[Case]]] = {
                   ("coronene", "cc-pvdz"), ("anthracene", "cc-pvtz")])),
     "mp2-large": ("frozen-core DF-MP2, the largest systems this machine holds",
                   _mp2([("tetracene", "cc-pvtz"), ("water32", "cc-pvdz")],
-                       ("pyscf", "gpu4pyscf", "gpu4pyscf-fp32", "hyperqc-auto",
+                       ("pyscf@tuned", "gpu4pyscf", "gpu4pyscf-fp32", "hyperqc-auto",
                         "hyperqc-balanced"))),
     "mp2-memory": ("DF-MP2 with artificially small VRAM / RAM budgets (tiled and out-of-core "
                    "execution) against the unconstrained run",
@@ -129,6 +134,8 @@ def _environment(case: Case) -> dict[str, str]:
     if variant == "stock":
         env.pop("OPENBLAS_CORETYPE", None)
         env["HYPERQC_STOCK_BLAS"] = "1"
+    elif variant == "tuned":
+        env["OPENBLAS_NUM_THREADS"] = "1"
     elif variant:
         raise SystemExit(f"unknown environment variant {variant!r} in {case.engine!r}")
     return env

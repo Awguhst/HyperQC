@@ -48,7 +48,7 @@
     {
       "index": 0,
       "name": "NVIDIA GeForce RTX 3050 6GB Laptop GPU",
-      "uuid": "GPU-93aadd82-8148-7c57-4d0c-43ea3f94ed1b",
+      "uuid": "sha256:2fde9e4d27a2",
       "driver_version": "591.66",
       "compute_capability": "8.6",
       "memory_total_bytes": 6441926656,

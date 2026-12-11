@@ -259,6 +259,7 @@ def main(argv: Optional[list[str]] = None) -> int:
                  "vram_limit_gb": args.vram_limit_gb, "ram_limit_gb": args.ram_limit_gb},
         "env": {"OPENBLAS_CORETYPE": os.environ.get("OPENBLAS_CORETYPE"),
                 "OMP_NUM_THREADS": os.environ.get("OMP_NUM_THREADS"),
+                "OPENBLAS_NUM_THREADS": os.environ.get("OPENBLAS_NUM_THREADS"),
                 "HYPERQC_STOCK_BLAS": os.environ.get("HYPERQC_STOCK_BLAS")},
         "started": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
         # other activity on the machine is the main source of timing noise
