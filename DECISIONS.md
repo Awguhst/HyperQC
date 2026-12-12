@@ -770,3 +770,32 @@ used as they are and not re-implemented, nor the GPU ladder, which has replaced
 `_contract_vvvv_t2` since D-060 and is compared with PySCF by `hyperqc validate`. No other
 PySCF release than 2.15.1 has been installed here, so which of them share the digest is
 unknown; the package metadata still allows PySCF 2.8 or later.
+
+### D-083 The CCSD suites are repeated in one pass: the machine drifted between baselines and HyperQC rows (measured)
+*The observation.* After D-081 the `cc` suite had conventional CCSD of water/cc-pVTZ at
+0.64 s with HyperQC and 0.53 s with tuned PySCF (0.83x), although HyperQC hands that problem
+to PySCF and both run the same code with one BLAS thread.
+
+*Two checks*, 2026-12-12 around 22:40, mains power, outside the suites:
+
+- One process, eight alternations: PySCF's `kernel` under a one-thread BLAS limit took 0.86
+  to 1.19 s (median 1.08), HyperQC's `kernel` 0.88 to 1.14 s (0.96), HyperQC including
+  `accelerate()` 0.87 to 1.24 s (1.14). In a profile of one HyperQC run (0.800 s) all of the
+  time is inside PySCF's `ccsd` and `ao2mo`.
+- Fresh processes through the benchmark worker, alternating, four each, five warm runs: warm
+  medians 0.64, 0.72, 0.72 and 0.74 s for tuned PySCF and 0.66, 0.70, 0.70 and 0.74 s for
+  HyperQC; cold runs 0.79 to 0.86 s and 1.25 to 1.35 s.
+
+So HyperQC adds nothing measurable to a warm calculation it hands to PySCF, and 0.4 to 0.5 s
+to the first one of a process (D-074). The 0.83 is the machine: the baseline was measured at
+09:57 and took 0.53 s, and the same configuration took 0.64 to 0.74 s at 22:40.
+
+*Why that matters beyond this case.* All HyperQC CCSD rows were measured in the evening,
+after the changes of D-080 and D-081, and all baselines in the morning or afternoon. For
+this case the evening was 20 to 40 % slower. Whether the longer cases drifted as much is
+not known; the CPU probes of the evening cases are lower than those of the morning (345 to
+447 against 424 to 479 around the water cases).
+
+*Decision.* The three CCSD suites are repeated in one pass at one commit, every engine, and
+the documents then take all CCSD numbers from that pass. Re-measuring only the baselines
+that look too fast would be selecting data.

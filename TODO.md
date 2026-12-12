@@ -36,9 +36,6 @@ Concrete, small-to-medium items. Larger directions are in `ROADMAP.md`.
       float64 references on the CPU, would hold 879 MiB less VRAM for naphthalene than
       float64 ladder integrals and the terms (D-081; not tried, and without a gain while the
       CPU part limits the iteration).
-- [ ] A small CCSD that HyperQC hands to PySCF took 0.64 s where tuned PySCF took 0.53 s
-      (water/cc-pVTZ, warm medians of three runs measured eleven hours apart). Find out
-      whether that is HyperQC's bookkeeping or the machine.
 - [ ] CCSD: the split update holds two more arrays of the size of `t2` on the host per
       iteration than PySCF's loop; at a tight `max_memory` that is block size (D-080).
 - [ ] Use the pair symmetry `(ac|bd) = (bd|ac)` in the CCSD block plan (halves the assembly).
