@@ -33,12 +33,20 @@ Attributes added to the returned object:
   three-index tensor was built, where it lives, timings), `pairs` (`device`, `partition`,
   `gpu_gemm_dtype`, `cpu_kernel`, block shape, `verification` with the float32 error bound,
   `reverted`, `notes`).
-- **CCSD:** `route`, `reason` when PySCF ran, `device`, `overlap`, and `ladder`: `source`
-  (`"vvvv"` or `"vvL"`), `scheme` (`"fp64"`, `"delta"`, `"fp32"`), `plans` (per precision: plan
-  type and device bytes), call counts (`calls`, `fp64_device`, `fp64_cpu`, `fp32`,
-  `references`), times (`setup_seconds`, `seconds`, `seconds_fp64`, `seconds_fp32`,
-  `seconds_verify`), measured errors (`max_error`, `max_error_over_change`, `last_error`,
-  `last_error_over_change`), `notes`.
+- **CCSD:** `route`, `reason` when PySCF ran, `device`, `overlap`, `blas_threads`, and
+  - `ladder`: `source` (`"vvvv"` or `"vvL"`), `scheme` (`"fp64"`, `"delta"`, `"fp32"`), `plans`
+    (per precision: plan type and device bytes), call counts (`calls`, `fp64_device`,
+    `fp64_cpu`, `fp32`, `references`), times (`setup_seconds`, `seconds`, `seconds_fp64`,
+    `seconds_fp32`, `seconds_verify`), measured errors (`max_error`, `max_error_over_change`,
+    `last_error`, `last_error_over_change`), `notes`;
+  - `terms`: the rest of the amplitude update. `device` is `"cuda"` when the `(ov|vv)` terms
+    and one chain of the `(vo|ov)` loop ran on the GPU next to HyperQC's CPU share
+    (`device_bytes`, `k_batch`, `setup_seconds`, `calls`, `seconds`, and `seconds_first`,
+    the part of `seconds` until the intermediate for the CPU was handed over), or `"cpu"`
+    with the `reason` why PySCF's `update_amps` ran instead;
+  - `memory`: `max_memory_mb`, `min_headroom_mb`, `resident_peak_mb`, the smallest block
+    of the CPU terms `min_block` of `nvir` with the loop it belongs to (`min_block_term`),
+    and `limited` when the performance warning was given.
 - **SCF:** `engine` (`"gpu4pyscf"` or `"pyscf"`), `reason`, `seconds`, `blas_threads` when
   PySCF ran.
 
@@ -81,7 +89,9 @@ Tuning keys (all optional):
 | `ovl_stream_block_bytes` | 64 MiB | largest block of the CPU-to-GPU integral stream (bounds the page-locked staging memory; 0: no cap) |
 | `ccsd_upstream_below_s` | 0.17 | CCSD, conventional integrals: estimated CPU seconds per ladder evaluation below which `auto` uses PySCF (0: never, for both kinds of integrals) |
 | `ccsd_df_upstream_below_s` | 0.01 | the same for DF-CCSD |
-| `ccsd_overlap` | `True` | run the ladder concurrently with the CPU terms |
+| `ccsd_overlap` | `True` | run the GPU parts concurrently with the CPU terms |
+| `ccsd_terms_gpu` | `True` | evaluate the `(ov|vv)` terms and one chain of the `(vo|ov)` loop on the GPU (off: PySCF's `update_amps` next to the GPU ladder) |
+| `ccsd_terms_batch_bytes` | 512 MiB | device memory for the unpacked `(ov|vv)` blocks of one batch of occupied orbitals |
 | `ccsd_blas_threads` | 1 | NumPy/SciPy BLAS threads during a CCSD step whose route HyperQC chose (0: pools untouched) |
 | `ccsd_plan` | `"auto"` | `"symmetric"` or `"blocks"` to force the device plan |
 | `ccsd_vram_fraction` | 0.92 | share of the free VRAM budget a plan may claim |

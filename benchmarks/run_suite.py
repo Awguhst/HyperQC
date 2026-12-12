@@ -136,7 +136,8 @@ SUITES: dict[str, tuple[str, list[Case]]] = {
     # (which of the two is faster depends on the size and on the kind of integrals).
     "cc": ("frozen-core closed-shell CCSD to PySCF's default convergence on a converged RHF "
            "reference: integral transformation plus iterations (HyperQC: particle-particle "
-           "ladder on the GPU, the other terms concurrently on the CPU)",
+           "ladder, (ov|vv) terms and one (vo|ov) chain on the GPU, the other terms "
+           "concurrently on the CPU)",
            _cc([("water", "cc-pvtz"), ("benzene", "cc-pvdz")], "ccsd",
                CC_ENGINES_SMALL, repeats=3)
            + _cc([("water", "cc-pvtz"), ("benzene", "cc-pvdz")], "df-ccsd",

@@ -367,18 +367,18 @@ def test_blas_threads_of_an_offloaded_step(water, threads):
     seen = []
     my = hyperqc.accelerate(cc.CCSD(mf, frozen=1), device="cuda")
     my.conv_tol, my.conv_tol_normt = 1e-10, 1e-8
-    plain_update = pyscf_dfccsd.RCCSD.update_amps
+    cpu_share = hq_cc.cpu_residuals
 
-    def spy(self, t1, t2, eris):
+    def spy(mycc, t1, t2, eris, wvoov=None):
         seen.append(max(n for _path, n in pools()))
-        return plain_update(self, t1, t2, eris)
+        return cpu_share(mycc, t1, t2, eris, wvoov)
 
     before = pools()
     tuning = dict(ACCELERATE) if threads is None else {**ACCELERATE, "ccsd_blas_threads": threads}
     expected = 1 if threads is None else (threads or None)
     with hyperqc.config_context(tuning=tuning):
         with pytest.MonkeyPatch.context() as mp:
-            mp.setattr(pyscf_dfccsd.RCCSD, "update_amps", spy)
+            mp.setattr(hq_cc, "cpu_residuals", spy)
             my.kernel()
     assert pools() == before
     assert abs(my.e_corr - ref.e_corr) < 1e-10

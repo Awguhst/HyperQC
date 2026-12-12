@@ -11,15 +11,19 @@ benchmarked on the reference machine; anything less is listed as partial with wh
 | M4 Memory | Done for the kernels that exist | Budgets per tier, tiled tensors in VRAM/RAM/disk, pinned staging, LRU device cache, OOM fallback |
 | M5 Heterogeneous execution | Partial | Shared two-device work queue, asynchronous integral pipeline, term-level CPU/GPU split. No general task graph |
 | M6 HF / DFT / MP2 | Done for closed shell | DF-RMP2 on HyperQC kernels; RHF/UHF/RKS delegated to GPU4PySCF above measured sizes. UMP2 and gradients: PySCF |
-| M7 CCSD / (T) | Partial | Closed-shell CCSD and DF-CCSD with the ladder on the GPU. (T): PySCF |
+| M7 CCSD / (T) | Partial | Closed-shell CCSD and DF-CCSD: ladder, `(ov|vv)` terms and one `(vo|ov)` chain on the GPU, the rest concurrently on the CPU. (T): PySCF |
 | M8 Extended methods | Not started | EOM-CC, TDDFT, CASSCF, periodic: PySCF fallback with warning |
 | M9 Advanced optimisation | Partial | Mixed precision with verification (MP2, CCSD ladder), streamed fit, online CPU-kernel selection. No autotuner module, no emulated FP64 |
 | M10 Production readiness | Partial | CLI, tests, documentation, wheel builds locally. No CI run, no release, one test machine |
 
 ## Next steps, in order of expected benefit
 
-1. **CCSD `ovvv` terms on the GPU**, concurrent with the `voov` terms on the CPU. Measured
-   potential: one DF-CCSD iteration of naphthalene/cc-pVDZ from about 11.5 s to about 6-7 s.
+1. **CCSD: what is left of an iteration.** The `ovvv` terms and one `voov` chain are on the
+   GPU (D-080: one DF-CCSD iteration of naphthalene/cc-pVDZ went from about 11 s to about
+   4.8 s). The CPU share (4.3 s) now limits large systems, the integral transformation is
+   about half of a conventional CCSD step, and systems whose `(ov|vv)` integrals do not fit
+   in VRAM next to the ladder keep the old division. Candidates: the small terms of the CPU
+   share on the device, a blocked device plan, the integral transformation.
 2. **Start-up cost.** A job that is routed to PySCF costs about 0.8 s more than PySCF alone in
    a fresh process; caching the hardware profile between processes should remove most of
    that. The first accelerated call costs about 2 s more than a warm one (CUDA context,

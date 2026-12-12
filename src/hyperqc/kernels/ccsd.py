@@ -431,6 +431,23 @@ class LadderEngine:
     def _call(self, fn: Callable[..., Any], *args: Any) -> Any:
         return self._pool.submit(self._in_stream, fn, *args).result()
 
+    def run_on_worker(self, fn: Callable[..., Any], *args: Any) -> "Future[Any]":
+        """Queue ``fn(*args)`` on the worker thread, inside its CUDA stream.
+
+        Other device kernels of the same calculation
+        (:class:`hyperqc.kernels.ccsd_terms.DeviceTerms`) use this so that all
+        device work of a CCSD iteration is serialised on one stream, in the
+        order in which it was submitted."""
+        if self._closed:
+            raise RuntimeError("the ladder engine has been closed")
+        return self._pool.submit(self._in_stream, fn, *args)
+
+    def transient_bytes(self) -> int:
+        """Device bytes one ladder evaluation needs on top of its integrals
+        (the largest over the plans in use)."""
+        sizes = [self._transient(p.dtype.itemsize) for p in self.plans.values()]
+        return int(max(sizes, default=0))
+
     # -- construction --------------------------------------------------------
     def d_sign(self, dtype: np.dtype) -> Any:
         key = np.dtype(dtype).name

@@ -30,8 +30,8 @@ python benchmarks/report.py reports/raw/cc --out reports/benchmarks --name cc
 | Path | Contents |
 |---|---|
 | `src/hyperqc/api.py` | `accelerate()` and the handler registry |
-| `src/hyperqc/adapters/` | PySCF subclasses: `mp.py` (DF-MP2), `cc.py` (CCSD), `scf.py` (delegation) |
-| `src/hyperqc/kernels/` | numerical kernels on plain arrays: `mp2.py`, `ccsd.py`, `integrals.py`, `contractions.py` |
+| `src/hyperqc/adapters/` | PySCF subclasses: `mp.py` (DF-MP2), `cc.py` (CCSD), `scf.py` (delegation); `cc_cpu.py` (the CPU share of a CCSD update, adapted from PySCF) |
+| `src/hyperqc/kernels/` | numerical kernels on plain arrays: `mp2.py`, `ccsd.py` (ladder), `ccsd_terms.py` (other CCSD terms on the GPU), `integrals.py`, `contractions.py` |
 | `src/hyperqc/core/` | cost model, scheduler (CPU+GPU work sharing), dispatcher (tensor backend), profiler |
 | `src/hyperqc/memory/` | budgets, tiled tensors, pinned transfers, device cache |
 | `src/hyperqc/hardware/` | discovery, calibration, capabilities, thread control |
@@ -81,3 +81,7 @@ python benchmarks/report.py reports/raw/cc --out reports/benchmarks --name cc
   reports contain.
 - For CCSD, `precision="balanced"` gives no speed-up on this machine and holds more memory;
   the gain of an accelerated CCSD depends on `max_memory` (D-078, D-079).
+- `adapters/cc_cpu.py` is adapted from `pyscf.cc.ccsd.update_amps` and is only used while the
+  PySCF class still takes its `update_amps` from there. After a PySCF upgrade run
+  `tests/test_ccsd_terms.py`: it compares the split update term by term with the installed
+  PySCF on random amplitudes (D-080).

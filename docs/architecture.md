@@ -58,12 +58,17 @@ intervals (for the CPU/GPU overlap statistics), transfers, decisions and fallbac
 - `ccsd.py`: the particle-particle ladder of closed-shell CCSD as two packed GEMMs on
   device-resident integrals, with a block plan for larger virtual spaces and the float32
   increment scheme.
+- `ccsd_terms.py`: the `(ov|vv)` terms of a CCSD iteration and one of the two chains of its
+  `(vo|ov)` loop on device-resident integrals, in float64, on the ladder's worker thread.
 - `contractions.py`: index analysis and slicing for the dispatcher.
 
 **`adapters/`** are subclasses of PySCF classes. `mp.DFRMP2` replaces `ao2mo` and
-`init_amps`; `cc.CCSD`/`cc.DFCCSD` replace the ladder and run it concurrently with PySCF's
-other terms; `scf` wraps any SCF object, delegating `kernel()` to GPU4PySCF above a measured
-size and otherwise running PySCF under a corrected thread configuration.
+`init_amps`; `cc.CCSD`/`cc.DFCCSD` divide an amplitude update by term: the ladder, the
+`(ov|vv)` terms and one `(vo|ov)` chain on the GPU, the other chain and the small terms on
+the CPU at the same time (`cc_cpu.py`, adapted from PySCF's `update_amps`), added at the end
+because every part is linear in the new amplitudes; `scf` wraps any SCF object, delegating
+`kernel()` to GPU4PySCF above a measured size and otherwise running PySCF under a corrected
+thread configuration.
 
 **`api.py`** is `accelerate()`: a list of handlers, first match wins, fallback warning
 otherwise. **`compatibility.py`** is the single source of the method status table.
@@ -74,8 +79,9 @@ otherwise. **`compatibility.py`** is the single source of the method status tabl
    float64, sliced contractions in the dispatcher). Worth at most the ratio of the summed rates
    to the faster device: 1.28x for float64 on the reference machine.
 2. *Split by suitability.* Each device does what it is good at, concurrently: CPU integrals
-   and float64 verification against GPU float32 GEMMs (DF-MP2 `balanced`); the GPU ladder
-   against the CPU's remaining CCSD terms.
+   and float64 verification against GPU float32 GEMMs (DF-MP2 `balanced`); in CCSD the
+   terms whose integrals fit on the device against the CPU's share of the same iteration,
+   sized so that both finish at about the same time on the reference machine.
 
 ## Fallbacks
 
@@ -85,7 +91,7 @@ Every accelerated path has a CPU path, and every failure mode has a defined outc
 |---|---|
 | No GPU / CuPy | CPU kernels (DF-MP2) or PySCF (CCSD, SCF); GPU tests are skipped, not passed |
 | Tensor does not fit in VRAM | tiled execution from RAM or disk, or a smaller plan |
-| Not even a tile fits / device OOM mid-run | the job is requeued to the CPU; for CCSD, PySCF's routine |
+| Not even a tile fits / device OOM mid-run | the job is requeued to the CPU; for CCSD, PySCF's routine (ladder) or PySCF's whole `update_amps` (other terms), from that iteration on |
 | Measured float32 error above tolerance | automatic float64 recomputation (`balanced`) |
 | Method without a HyperQC kernel | unchanged PySCF object and `HyperQCFallbackWarning` |
 | Problem too small to pay for the device path | PySCF's own loop, recorded as a decision, no warning |

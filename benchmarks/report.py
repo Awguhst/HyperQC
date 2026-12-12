@@ -81,8 +81,15 @@ def _hyperqc_summary(run: dict[str, Any]) -> str:
     if "ladder" in info:                       # CCSD adapter
         lad = info["ladder"]
         plans = ", ".join(f"{k}: {v['plan']}" for k, v in sorted(lad.get("plans", {}).items()))
-        bits = [f"ladder on GPU ({plans})",
-                "other terms concurrently on CPU" if info.get("overlap") else "terms in sequence"]
+        bits = [f"ladder on GPU ({plans})"]
+        terms = info.get("terms") or {}
+        if terms.get("device") == "cuda":
+            bits.append(f"(ov|vv) terms and one (vo|ov) chain on GPU "
+                        f"({terms.get('seconds', 0.0):.1f} s)")
+        elif terms.get("reason"):
+            bits.append(f"PySCF's update_amps for the rest ({str(terms['reason'])[:60]})")
+        bits.append("other terms concurrently on CPU" if info.get("overlap")
+                    else "terms in sequence")
         if lad.get("scheme") == "fp64":
             bits.append(f"{lad.get('fp64_device', 0)} float64 evaluations, "
                         f"{lad.get('seconds', 0.0):.1f} s")

@@ -22,6 +22,14 @@ Concrete, small-to-medium items. Larger directions are in `ROADMAP.md`.
       (cuSOLVER, cuSPARSE and cuTENSOR are not needed by the ladder) lowers it.
 - [ ] Pinned staging buffers for the CCSD ladder's `tau` and `H` copies (about 0.1 s per
       float32 call is transfer and host arithmetic).
+- [ ] CCSD: move the small terms of the CPU share (`o^2 v^3` and `o^4 v^2` contractions,
+      about 1.8 s of 4.3 s per iteration for naphthalene) to the device where it has time
+      left (D-080).
+- [ ] CCSD: a blocked device plan for the `(ov|vv)` terms and the `wVooV` chain when their
+      integrals do not fit in VRAM next to the ladder (today: PySCF's `update_amps` beside
+      the GPU ladder, with a warning).
+- [ ] CCSD: the split update holds two more arrays of the size of `t2` on the host per
+      iteration than PySCF's loop; at a tight `max_memory` that is block size (D-080).
 - [ ] Use the pair symmetry `(ac|bd) = (bd|ac)` in the CCSD block plan (halves the assembly).
 - [ ] Measure the BLAS thread rule above 1000 basis functions.
 - [x] Locate the CCSD routing break-even: measured on seven molecules, separate thresholds

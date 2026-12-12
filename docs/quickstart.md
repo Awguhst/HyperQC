@@ -29,7 +29,8 @@ from pyscf import cc
 mycc = hyperqc.accelerate(cc.CCSD(mf, frozen=6))     # DF-CCSD here, because mf is density-fitted
 mycc.kernel()
 et = mycc.ccsd_t()                                   # PySCF's (T), unchanged
-print(mycc.hyperqc_info["ladder"])
+print(mycc.hyperqc_info["ladder"])                   # the particle-particle ladder on the GPU
+print(mycc.hyperqc_info["terms"])                    # the other GPU terms, or why PySCF ran them
 ```
 
 ## SCF

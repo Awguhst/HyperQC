@@ -102,7 +102,9 @@ applied (`limited`).
 | `scf_blas_threads` | 1 below 1000 functions | BLAS threads while PySCF's SCF runs |
 | `ccsd_upstream_below_s` | 0.17 | CCSD with conventional integrals: estimated CPU seconds per ladder evaluation below which `auto` uses PySCF; chosen so that the GPU ladder saves at least the 2 s that starting CUDA costs (`DECISIONS.md`, D-079). 0 switches the rule off for both kinds of integrals |
 | `ccsd_df_upstream_below_s` | 0.01 | the same for DF-CCSD, where PySCF's ladder is much slower than its operation count suggests |
-| `ccsd_overlap` | True | evaluate the GPU ladder concurrently with the CPU terms |
+| `ccsd_overlap` | True | evaluate the GPU parts of an iteration concurrently with the CPU terms |
+| `ccsd_terms_gpu` | True | put the `(ov|vv)` terms and one of the two chains of the `(vo|ov)` loop on the GPU (`DECISIONS.md`, D-080); off: PySCF's `update_amps` runs next to the GPU ladder |
+| `ccsd_terms_batch_bytes` | 512 MiB | device memory for the unpacked `(ov|vv)` blocks of one batch of occupied orbitals; smaller values save VRAM and cost a little speed |
 | `ccsd_blas_threads` | 1 | NumPy/SciPy BLAS threads during a CCSD step whose route HyperQC chose (ladder on the GPU, or handed to PySCF as small); measured 1.07 to 3 times faster than with the pools untouched (`DECISIONS.md`, D-079). 0 leaves the pools alone |
 | `ccsd_plan` | "auto" | force the "symmetric" or "blocks" ladder plan |
 | `ccsd_ladder_theta` | 1e-3 | `balanced`: float32 error allowed relative to the change per iteration |

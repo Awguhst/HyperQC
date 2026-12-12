@@ -545,3 +545,130 @@ for butadiene there. The naphthalene case at 3000 MB did not get
 faster (188 s before, 204 s now, single runs): there the outcome depends on when the blocks
 shrink, and the rule only avoids making it worse. `balanced` in that case stays at PySCF's
 minimum block of 4 and took 279 s (cold 232 s), slower than PySCF.
+
+### D-080 CCSD: the `(ov|vv)` terms and one `(vo|ov)` chain on the GPU, the rest of the update in HyperQC's CPU share (adopted)
+*Where the time was.* With the ladder on the GPU (the state of D-079), PySCF's debug timers
+give, per iteration (mains power, `max_memory` = 3000 MB, two runs per process):
+
+| | `update_amps` | `_add_ovvv_` | `(vo|ov)` loop | whole CCSD step |
+|---|---:|---:|---:|---:|
+| naphthalene/cc-pVDZ, DF (24 occ / 146 virt) | 10.5 to 11.1 s | 3.7 to 4.3 s | 6.0 s | 128.6 s |
+| benzene/cc-pVDZ, DF (15 / 93) | 1.16 to 1.31 s | 0.54 to 0.60 s | 0.52 to 0.56 s | 13.1 s |
+| benzene/cc-pVDZ, conventional | 1.13 to 1.20 s | 0.51 to 0.53 s | 0.50 to 0.54 s | 13.8 s |
+| butane/cc-pVDZ, DF | 0.72 to 0.73 s | 0.32 s | 0.32 s | 8.4 s |
+
+The GPU ladder of the naphthalene case takes 1.2 to 1.4 s of those 10.5 s: the device idled
+for most of an iteration, and the two CPU parts were 35 to 46 % and 43 to 57 % of it.
+
+*Step 1, measured and replaced: the `(ov|vv)` terms alone.* `_add_ovvv_` computes five things
+from the packed integrals `(ic|ab)`: two intermediates (`wVOov`, `wVooV`), a part of `fvv`, a
+part of the singles residual, and `-sum_k t1[k,a] sum_cd tau[i,j,c,d] (kc|db)`, the only
+contraction of order `o^3 v^3`. A device prototype reproduced all five to 2.3e-17 or better
+(benzene and naphthalene, three repetitions each) in 0.09 s for benzene (PySCF: 0.39 s) and 1.0
+to 1.5 s for naphthalene (PySCF: 3.6 s). Batching the large GEMM over occupied indices instead
+of one GEMM per index raised its rate from 87 to 128 GFLOP/s (0.98 s to 0.67 s for
+naphthalene); float32 would take 0.15 s but is not used. `update_amps` calls the module-level
+function `_add_ovvv_` by name, so a subclass cannot replace that step; the first
+implementation ran PySCF's own code object with that one name bound to a stand-in in a private
+copy of the module namespace (`types.FunctionType(update_amps.__code__, scope)`), which
+modifies nothing in PySCF. Measured: benzene DF 13.1 s to 9.0 s, naphthalene DF 128.6 s to
+110 to 113 s. The CPU then waited 1.6 s per iteration for the device at that call and spent
+6.2 to 6.4 s in the `(vo|ov)` loop with the GPU idle again. No rebinding of names can take
+half of a loop away, so this form was not kept.
+
+*Step 2, adopted: the update is divided by term.* The `(vo|ov)` loop consists of two chains
+of two `o^3 v^3` contractions each, one through `wVooV` and one through `wVOov`, which do not
+depend on each other. The device (`kernels/ccsd_terms.py`, float64, on the ladder's worker
+thread and stream) evaluates (a) everything `_add_ovvv_` computes, (b) what `fvv` and `wVOov`
+from (a) contribute further down, and (c) the whole `wVooV` chain. All of it enters the new
+amplitudes linearly, so the result is one array for the doubles residual and one for the
+singles. The CPU evaluates the rest at the same time (`adapters/cc_cpu.py`): PySCF's
+`update_amps` without the ladder, the `_add_ovvv_` call, its swap file and the `wVooV` chain.
+One piece of (b) crosses over: `wVOov0 + wVooV0 / 2` from (a) must go through the last
+contraction of the `wVOov` chain, which the CPU performs anyway. The device sends that array
+to the host as soon as (a) is done and the CPU adds it to its own `wVOov` (by then it has
+worked for seconds on other terms). That saved one `o^3 v^3` GEMM on the device: 3.1 to 3.2 s
+per call became 2.5 to 2.6 s for naphthalene.
+
+*Why upstream code was adapted after all.* The project rule is not to rewrite optimised
+upstream components without evidence. The evidence is the table above and step 1. The CPU
+share is 130 lines adapted from PySCF's `update_amps` (same licence, origin and changes
+stated in the module docstring). It keeps PySCF's block structure, block-size rule and
+formulation term by term, so `max_memory` governs it as before, and it is used only when the
+PySCF class behind the object still takes its `update_amps` from `pyscf.cc.ccsd`
+(`split_update_reason`); otherwise PySCF's function runs next to the GPU ladder, with a
+warning. The tests compare one update on random amplitudes, where every term contributes,
+with the installed PySCF: the CPU share plus the device terms written out with `einsum` plus
+the ladder (no GPU needed), the device kernel against the same written-out terms, and the
+adapter as a whole.
+
+*Accuracy.* One update on random amplitudes (magnitude 0.05) against PySCF, largest deviation
+of the new doubles amplitudes: 2e-15 for water/cc-pVDZ; for benzene/cc-pVDZ 5e-14 with density
+fitting and 2.5e-12 with conventional integrals, where the GPU ladder alone (terms on PySCF)
+gives 2.2e-12. The same with PySCF's blocks squeezed to four virtual orbitals. Correlation
+energies agree with the previous implementation in all ten digits printed (benzene DF
+-0.8232628291, naphthalene DF -1.3452387384, naphthalene conventional -1.3449847972) after the
+same number of iterations. The amplitudes are no longer the result of PySCF's own summation
+order in these terms, so bit-identical totals are not to be expected any more; the benchmark
+reports state the deviation per case.
+
+*Timing* (whole CCSD step in seconds, mains power, two runs in one process; before is the
+state of D-079 measured the same way):
+
+| | before | now, first / second run | update per iteration, before / now |
+|---|---:|---:|---:|
+| naphthalene/cc-pVDZ, DF | 128.6 | 62.6 / 63.7 | 10.5 to 11.1 / 4.7 to 4.8 |
+| benzene/cc-pVDZ, DF | 13.1 | 7.7 / 5.7 | 1.16 to 1.31 / 0.47 to 0.52 |
+| benzene/cc-pVDZ, conventional | 13.8 | 16.4 / 8.0 | 1.13 to 1.20 / 0.55 to 0.75 |
+| water/cc-pVQZ, conventional | | 5.0 / 3.9 | / 0.10 to 0.12 |
+| water/cc-pVQZ, DF | | 3.6 / 1.5 | / 0.12 to 0.16 |
+| naphthalene/cc-pVDZ, conventional, `max_memory` 4000 MB | | 133 / 125 | / 5.5 |
+
+(The first run of a process includes the start of CUDA; the first benzene run also the first
+integral transformation of the process, 4.2 s against 1.8 s.) For the naphthalene cases the
+two shares are close to balanced: the CPU share takes 4.3 to 4.4 s per iteration (two
+`o^3 v^3` contractions at about 0.95 s each, the rest in some fifteen smaller terms), the device
+2.5 to 2.6 s for its terms and 1.2 s for the ladder. For benzene the CPU share (0.5 s) is twice
+the device's. In the conventional naphthalene case the integral transformation (53 to 57 s) is
+now almost half of the step. PySCF's option to run the two contractions on a background thread
+(`async_io`) makes no measurable difference next to the device jobs (four alternations for
+naphthalene before the hand-over was added: all parts of an iteration done after 4.6 to 5.2 s
+without it and 4.6 to 5.0 s with it) and is left as the user set it.
+
+*Memory.* On the device: the packed `(ov|vv)` integrals, `(vo|ov)`, `(oo|vv)` and `(ov|oo)`
+(490 MiB for naphthalene, next to 1.7 GiB of ladder integrals), work arrays of at most six
+times the size of `t2`, and the unpacked `(ov|vv)` blocks of one batch of occupied orbitals
+(`tuning['ccsd_terms_batch_bytes']`, 512 MiB). The plan is made after the ladder's and counts
+the ladder's work arrays; when it does not fit, PySCF's `update_amps` runs beside the GPU
+ladder and a `HyperQCFallbackWarning` says so. A device failure in the middle of a run
+(simulated in the tests, before and after the hand-over) makes PySCF evaluate that iteration
+again and all later ones. On the host two arrays of the size of `t2` arrive per iteration.
+`tuning['ccsd_terms_gpu'] = False` restores the previous division.
+
+*At a tight `max_memory`.* Conventional CCSD on naphthalene/cc-pVDZ at 3000 MB is the case of
+D-078: the resident set leaves PySCF's blocks only a part of the virtual space. Two runs per
+process, integral transformation included. With `ccsd_terms_gpu` off (the previous division):
+221 s and 216 s, blocks of 16 and 13 virtual orbitals, set by the `(ov|vv)` loop. With the
+split, five processes: 108 to 139 s for the first run and 113 to 183 s for the second, blocks
+of 28 to 38 and of 14 to 28 (only the `(vo|ov)` rule applies now). A sixth process, with
+PySCF's debug output on, took 209 s and 281 s with blocks of 22 and 4 and an integral
+transformation of 80 s and 157 s instead of 42 to 74 s: at this limit the outcome still
+depends on a few hundred megabytes. After a run with the split the process keeps 90 to 200 MB
+more resident memory than without it. That is not live memory: the traced Python allocations
+after a run are the same in both modes (223 MB for benzene), and glibc's `malloc_trim`
+returns it (benzene: 695 to 725 MB afterwards in both modes, from 800 to 930 MB). Calling
+`malloc_trim` before every amplitude update was tried for that reason and not adopted: two
+processes with it took 124 / 128 s and 108 / 125 s, two without it 126 / 125 s and
+113 / 113 s, with the same blocks (33 / 21 and 38 / 21 against 32 / 28 and 32 / 22).
+
+*Also corrected.* `_hyperqc_note_memory` now repeats PySCF's two block-size rules exactly
+(the `(vo|ov)` rule is shared with the CPU share, `voov_block_size`). The earlier version
+approximated the rule of `_add_ovvv_` and could be off by about one block; the block numbers
+quoted in D-078 and D-079 came from it. With the terms on the device only the `(vo|ov)` rule
+applies, and `hyperqc_info["memory"]["min_block_term"]` says which loop the smallest block
+belongs to.
+
+*Not done.* The small terms of the CPU share (contractions of order `o^2 v^3` and `o^4 v^2`
+whose time goes into transposes, about 1.8 s of the 4.3 s for naphthalene) could move to the
+device where it has time left. Systems whose `(ov|vv)` integrals do not fit in VRAM next to
+the ladder get the previous division; a blocked device plan would be needed for them.

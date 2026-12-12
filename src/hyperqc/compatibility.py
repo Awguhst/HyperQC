@@ -96,12 +96,15 @@ _ENTRIES: list[dict[str, Any]] = [
      "classes": ["pyscf.cc.ccsd.CCSD", "pyscf.cc.dfccsd.RCCSD"],
      "status": "partially_accelerated", "devices": ["cpu", "cuda", "hybrid", "auto"],
      "precision": ["strict", "balanced", "experimental_fast"],
-     "notes": "The particle-particle ladder runs on the GPU (hyperqc.kernels.ccsd) while the CPU "
-              "evaluates all other terms of the same iteration with PySCF's code. balanced: "
-              "float32 increments from a float64 reference with sampled float64 verification. "
-              "The ladder integrals must fit in VRAM (symmetric plan: about 215 virtuals in "
-              "float32 / 180 in float64 on a 6 GB card; block plan beyond that for DF); otherwise "
-              "PySCF runs with a warning. AO-direct and out-of-core-only cases fall back. "
+     "notes": "The particle-particle ladder, the (ov|vv) terms and one of the two chains of the "
+              "(vo|ov) loop run on the GPU (hyperqc.kernels.ccsd, ccsd_terms) while the CPU "
+              "evaluates the other terms of the same iteration in PySCF's formulation. balanced: "
+              "float32 increments from a float64 reference with sampled float64 verification, "
+              "for the ladder only. The ladder integrals must fit in VRAM (symmetric plan: about "
+              "215 virtuals in float32 / 180 in float64 on a 6 GB card; block plan beyond that "
+              "for DF); otherwise PySCF runs with a warning. When only the integrals of the "
+              "other GPU terms do not fit next to them, PySCF's update_amps runs beside the GPU "
+              "ladder, also with a warning. AO-direct and out-of-core-only cases fall back. "
               "device='cpu' is PySCF's implementation."},
     {"id": "ccsd-t", "family": "Coupled cluster", "method": "(T) correction, CCSD density matrices",
      "classes": [], "status": "cpu_fallback", "devices": ["cpu"], "precision": ["strict"],
