@@ -531,3 +531,17 @@ gave 21.6 and 22.5 s (the trace behind D-078). Whole runs: 204 s and 280 s with 
 200 s and 233 s without. With blocks that small PySCF's terms need the BLAS threads, so the
 limit is lifted for the rest of the calculation as soon as the warning of D-078 applies (blocks
 below an eighth of the virtual orbitals), and `hyperqc_info["blas_threads"]` then reads `None`.
+
+*Benchmark suites after both changes* (warm medians, best PySCF configuration / HyperQC
+`auto`; `reports/benchmarks/cc.md`, `cc-small.md`, `cc-memory.md`). Conventional:
+water/cc-pVTZ 0.53 / 0.60 s (on PySCF), water/cc-pVQZ 6.95 / 3.90, butane/cc-pVDZ 12.0 / 9.31,
+benzene/cc-pVDZ 18.5 / 15.2, naphthalene/cc-pVDZ 226 / 204 at 3000 MB (cold run: blocks of 19,
+limit kept; warm run: blocks of 14, limit lifted) and 240 / 174 at 4000 MB. Density-fitted:
+2.98 / 0.77, 15.0 / 2.62, 63.7 / 9.07, 32.5 / 14.2, 232 / 133. Before the changes the same
+suite had 0.53 / 1.85 and 2.98 / 4.10 for the two water/cc-pVTZ cases, 18.5 / 15.6 and
+32.5 / 15.5 for benzene, 226 / 188 and 232 / 136 for naphthalene. For butane, which was not
+in the series above, PySCF's density-fitted step is as slow next to its conventional one as
+for butadiene there. The naphthalene case at 3000 MB did not get
+faster (188 s before, 204 s now, single runs): there the outcome depends on when the blocks
+shrink, and the rule only avoids making it worse. `balanced` in that case stays at PySCF's
+minimum block of 4 and took 279 s (cold 232 s), slower than PySCF.

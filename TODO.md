@@ -33,6 +33,19 @@ Concrete, small-to-medium items. Larger directions are in `ROADMAP.md`.
       conventional integrals at every size measured and slower for density-fitted ones at
       benzene size (D-079); a rule per integral kind and size is not implemented.
 - [ ] Batch the DF-MP2 float64 verification on the GPU for systems with many occupied pairs.
+- [ ] Find out why PySCF's DF-CCSD step is so much slower than its conventional one for
+      butane (64 s against 12 s) and butadiene (44 s against 5 s) than for benzene (32.5 s
+      against 18.5 s);
+      HyperQC's DF-CCSD gain is the size of that difference.
+
+## Benchmarks
+- [ ] GPU4PySCF's CCSD energy for naphthalene/cc-pVDZ is 1.5e-4 Eh below PySCF's after the
+      same eleven iterations, with and without cuTENSOR; water and benzene agree to 6e-13 Eh.
+      Not investigated.
+- [ ] A benchmark that forces the out-of-core DF-MP2 path: in `mp2-memory` the fitted tensor
+      (0.18 GiB) fits under the smallest RAM limit (0.25 GiB).
+- [ ] More than one warm run for the naphthalene CCSD cases, and a second look at the cases
+      whose CPU probe was low (the reports name them).
 
 ## Tooling and documentation
 - [ ] Execute the CI workflow once and fix what it finds.

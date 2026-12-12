@@ -31,7 +31,8 @@ First development snapshot. Nothing has been published.
   uses the GPU ladder from about water/cc-pVTZ size (`tuning['ccsd_df_upstream_below_s']`),
   conventional CCSD from about water/cc-pVQZ size (`tuning['ccsd_upstream_below_s']`, now
   0.17). Measured on small molecules: DF-CCSD 3 to 10 times faster than before, conventional
-  CCSD 1.2 to 2.6 times (`DECISIONS.md`, D-079).
+  CCSD 1.2 to 2.6 times (`DECISIONS.md`, D-079). The thread limit is lifted for the rest of
+  a calculation when `max_memory` squeezes PySCF's blocks.
 - The first accelerated call of a process is about 2.5 s shorter (integral-stream blocks
   capped at 64 MiB; calibration key without a CUDA context; compiler lookup only for the
   full hardware report). Jobs that `device="auto"` routes to PySCF no longer import CuPy or

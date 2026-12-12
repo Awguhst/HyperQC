@@ -42,9 +42,14 @@ that call is recomputed in float64 and becomes the new reference. As the iterati
 the increments shrink, and so does their error: the converged amplitudes are those of the
 float64 calculation to well below the convergence threshold.
 
-Typical for 15 iterations: one or two float64 evaluations, the rest float32; energies within
-1e-12 Eh of `strict`. `mycc.hyperqc_info["ladder"]` reports the counts, the largest measured
-error and the last error-to-change ratio.
+Typical: one or two float64 evaluations, the rest float32. In the benchmark cases (10 or 11
+iterations, up to naphthalene/cc-pVDZ) the energies were within 3.1e-10 Eh of `strict`.
+`mycc.hyperqc_info["ladder"]` reports the counts, the largest measured error and the last
+error-to-change ratio.
+
+On the reference machine this mode did not make CCSD faster: the ladder runs beside CPU terms
+that take longer, so it does not limit the iteration. It also holds more memory. `strict` is
+the better choice for CCSD there (`BENCHMARK_RESULTS.md`).
 
 `experimental_fast` never takes a reference: every call is plain float32 from zero. The
 deviation from float64 on the test molecules is about 1e-9 Eh, but nothing enforces that.

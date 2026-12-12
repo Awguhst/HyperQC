@@ -10,17 +10,17 @@ from pyscf.mp import dfmp2
 
 mol = gto.M(atom="O 0 0 0.117; H 0 0.757 -0.470; H 0 -0.757 -0.470", basis="cc-pvtz")
 mf = hyperqc.accelerate(scf.RHF(mol).density_fit()).run()   # GPU4PySCF or PySCF, whichever is faster here
-pt = hyperqc.accelerate(dfmp2.DFMP2(mf, frozen=1))          # HyperQC kernels on CPU + GPU
+pt = hyperqc.accelerate(dfmp2.DFMP2(mf, frozen=1), precision="balanced")   # verified float32 where it pays
 pt.kernel(with_t2=False)
-mycc = hyperqc.accelerate(cc.CCSD(mf, frozen=1), precision="balanced")
+mycc = hyperqc.accelerate(cc.CCSD(mf, frozen=1))            # ladder on the GPU, the other terms on the CPU
 mycc.kernel()
 print(hyperqc.performance_report())
 ```
 
 `accelerate()` returns an object of the same PySCF class family. Where HyperQC has nothing
-faster, the calculation runs on stock PySCF and says so. (A molecule as small as the one above
-is such a case: all three steps stay on PySCF, and the report at the end lists those
-decisions.)
+faster, the calculation runs on stock PySCF and says so. (For a molecule as small as the one
+above the SCF and the MP2 step stay on PySCF in float64 and only the CCSD ladder goes to the
+GPU; the report at the end lists those decisions.)
 
 **Status: pre-alpha research code.** Developed and measured on a single laptop
 (Ryzen 5 7235HS, 4 cores; RTX 3050 Laptop, 6 GB; WSL2). Not published anywhere. Read
@@ -51,15 +51,19 @@ fastest of each. Tables, protocol and caveats: [`BENCHMARK_RESULTS.md`](BENCHMAR
 | DF-MP2, float64 | best PySCF configuration | 1.80x (1.20x to 2.17x) |
 | DF-MP2, verified float32 | GPU4PySCF float32 | 1.75x (1.43x to 2.48x) |
 | DF-MP2, verified float32 | best PySCF configuration | 3.25x (1.41x to 5.02x) |
-| DF-RHF, 5 systems | GPU4PySCF | none: HyperQC delegates to it |
+| DF-CCSD, float64, 5 systems | best PySCF configuration | 3.62x (1.75x to 7.02x) |
+| CCSD with conventional integrals, float64, 5 systems | best PySCF configuration | 1.23x (0.89x to 1.78x) |
+| DF-RHF, 5 systems, and DF-RKS, 4 systems | GPU4PySCF | none: HyperQC delegates to it |
 
 Things the table does not say:
 
 - The first accelerated call in a process costs about 2 s more than a warm one. For small
   systems a single calculation in a fresh process is faster with plain PySCF.
 - Without a GPU, HyperQC is not faster than a well-configured PySCF.
-- CCSD, DFT and memory-limit measurements are being repeated and are not in this table
-  ([`PROJECT_STATUS.md`](PROJECT_STATUS.md)).
+- For CCSD only the ladder runs on the GPU. Conventional CCSD gains little and the smallest
+  system measured is slower than with tuned PySCF; float32 brings no gain for CCSD; and an
+  accelerated CCSD needs more `max_memory` than PySCF alone to keep its speed.
+- GPU4PySCF has no DF-CCSD, and its conventional CCSD is slower than PySCF on this machine.
 - One machine. On this GPU float64 is only 1.5 times as fast as the CPU while float32 is 29
   times faster than float64; a card with fast float64 would give different ratios.
 

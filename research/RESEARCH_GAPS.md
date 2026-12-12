@@ -25,9 +25,10 @@ log (`DECISIONS.md`); nothing here is an estimate unless it says so.
   pthread OpenBLAS pools next to its own OpenMP pool; limiting the BLAS pools made DF-RHF up to
   an order of magnitude faster on a five-water cluster (D-064). No paper in the review mentions
   this, and it changes where the GPU crossover lies.
-- **GPU4PySCF's CCSD is slower than PySCF's CPU CCSD on this card.** Its integral-direct ladder
-  is float64 on a GPU whose float64 rate is close to the CPU's. The published GPU-CC speed-ups
-  come from data-centre cards.
+- **GPU4PySCF's CCSD is slower than PySCF's CPU CCSD on this card**: 0.03 to 0.77 times the
+  speed of the best PySCF configuration on three systems, with cuTENSOR loaded or not (D-066).
+  Its integral-direct ladder is float64 on a GPU whose float64 rate is close to the CPU's. The
+  published GPU-CC speed-ups come from data-centre cards.
 - **Driver memory behaviour matters more than GEMM speed in some regimes.** Under WSL2 an
   over-committed card does not report out-of-memory; it spills into shared system memory and
   becomes an order of magnitude slower. Cached-but-free pool blocks count towards that limit

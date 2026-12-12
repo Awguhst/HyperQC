@@ -2,7 +2,7 @@
 
 Frozen-core DF-MP2 energy on a converged DF-RHF reference, small to medium systems.
 
-- Generated 2026-12-12 08:27 from 55 case records (0 failed); measured 2026-12-12.
+- Generated 2026-12-12 14:12 from 55 case records (0 failed); measured 2026-12-12.
 - Hardware: AMD Ryzen 5 7235HS (4 cores / 8 threads), 7.6 GiB RAM visible to the OS, NVIDIA GeForce RTX 3050 6GB Laptop GPU (6 GiB VRAM), Linux (Ubuntu 24.04.4 LTS) under WSL2.
 - Software: python 3.12.3, numpy 2.5.5, scipy 1.18.1, pyscf 2.15.1, cupy-cuda12x 14.2.0, gpu4pyscf-cuda12x 1.9.3, cutensor-cu12 2.9.0, hyperqc 0.1.0.dev0.
 - HyperQC commit: `77c48e3ab917`.

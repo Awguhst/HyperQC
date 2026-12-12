@@ -76,3 +76,8 @@ python benchmarks/report.py reports/raw/cc --out reports/benchmarks --name cc
   does the same pre-load and records the backend; `gpu4pyscf@stock` is the installation as it
   is. Compare against the faster of the two (D-077).
 - PySCF's bundled OpenBLAS is single-threaded; NumPy's and SciPy's are not. See D-064.
+- Editing repository files with Windows Python: open them with `encoding="utf-8", newline=""`.
+  Text mode turns LF into CRLF, and the default code page cannot encode some characters the
+  reports contain.
+- For CCSD, `precision="balanced"` gives no speed-up on this machine and holds more memory;
+  the gain of an accelerated CCSD depends on `max_memory` (D-078, D-079).
