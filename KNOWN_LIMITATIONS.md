@@ -73,6 +73,11 @@ status of every method is in `COMPATIBILITY.md`; open research questions are in
   `OPENBLAS_CORETYPE` is set before Python starts (`hyperqc doctor` reports this;
   `docs/performance_tuning.md`).
 - `gpu4pyscf-libxc-cuda12x` 0.9.0 crashes on hybrid functionals with GPU4PySCF 1.9.3; use 0.8.1.
+- With the pip-installed CUDA libraries, cuTENSOR can only be imported after HyperQC's
+  pre-load (`_cuda_env.py`). GPU4PySCF used outside HyperQC falls back to `cupy.einsum`
+  (measured 1.02 to 1.38 times slower) unless the script does the same pre-load
+  (`docs/installation.md`). The pre-load has only been tested with CuPy 14.2 and
+  `cutensor-cu12` 2.9.
 
 ## Packaging
 

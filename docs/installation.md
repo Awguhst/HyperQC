@@ -39,7 +39,7 @@ pip install -e ".[cuda,gpu4pyscf]"  # + GPU4PySCF (Linux)
 pip install -e ".[dev]"             # + pytest, matplotlib, opt_einsum
 ```
 
-## Two things to check after installing
+## Three things to check after installing
 
 1. **BLAS kernels.** PySCF's wheels bundle OpenBLAS 0.3.3, which does not recognise recent AMD
    CPUs and falls back to slow kernels. `hyperqc doctor` reports this. Setting
@@ -47,6 +47,13 @@ pip install -e ".[dev]"             # + pytest, matplotlib, opt_einsum
    from inside the process. See `performance_tuning.md`.
 2. **GPU4PySCF's XC library.** `gpu4pyscf-libxc-cuda12x` 0.9.0 crashes on hybrid functionals
    with GPU4PySCF 1.9.3. The setup script installs 0.8.1; `hyperqc doctor` flags 0.9.0.
+3. **cuTENSOR.** With the pip wheels of the tested configuration, a plain Python process
+   cannot import `cupyx.cutensor` (the loader does not find the cuTENSOR libraries), and
+   GPU4PySCF then prints `using cupy as the tensor contraction engine` and runs 1.02 to 1.38
+   times slower in the cases measured here. HyperQC pre-loads the libraries whenever it
+   touches the GPU, so calculations started through `hyperqc.accelerate()` are not affected.
+   A script that uses GPU4PySCF directly can do the same before importing it:
+   `from hyperqc._cuda_env import ensure_cuda_libraries; ensure_cuda_libraries()`.
 
 ## Verifying
 
