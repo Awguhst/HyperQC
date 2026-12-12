@@ -22,11 +22,15 @@ density matrices are PySCF's code operating on PySCF's data.
 from __future__ import annotations
 
 import contextlib
+import functools
+import hashlib
+import inspect
 import warnings
 import weakref
 from typing import Any, Optional
 
 import numpy as np
+import pyscf
 from pyscf import lib
 from pyscf.cc import ccsd as _ccsd
 from pyscf.cc import dfccsd as _dfccsd
@@ -101,16 +105,46 @@ def add_ladder_to_update(t2new: np.ndarray, h_tril: np.ndarray, eia: np.ndarray)
             t2new[:i, i] += blk[:i].transpose(0, 2, 1)
 
 
+#: The PySCF sources the split amplitude update was compared with, term by
+#: term (``tests/test_ccsd_terms.py``): SHA-256 of the source text of
+#: ``pyscf.cc.ccsd.update_amps`` followed by that of ``_add_ovvv_``, and the
+#: release it was read from.  After a PySCF upgrade run that test file; when
+#: it passes, add the digest it prints for the new release.
+VERIFIED_UPDATE_AMPS = {
+    "583c1bf442d95e27777943d2535d18787184833bdcc04d2c6e56cc84a459f3f4": "2.15.1",
+}
+
+
+@functools.lru_cache(maxsize=1)
+def update_amps_digest() -> Optional[str]:
+    """SHA-256 of the installed ``pyscf.cc.ccsd.update_amps`` and
+    ``_add_ovvv_`` (source text), or ``None`` when the source cannot be read."""
+    try:
+        src = "".join(inspect.getsource(f) for f in (_ccsd.update_amps, _ccsd._add_ovvv_))
+    except (AttributeError, OSError, TypeError):
+        return None
+    return hashlib.sha256(src.encode("utf-8")).hexdigest()
+
+
 def split_update_reason(mycc: Any) -> Optional[str]:
     """``None`` when the split amplitude update may replace the ``update_amps``
     of the PySCF class behind ``mycc``, otherwise the reason why not.
 
-    The split update was derived from, and is tested against,
-    ``pyscf.cc.ccsd.update_amps``.  A PySCF class that brings its own
-    ``update_amps`` keeps it."""
+    The split update was derived from ``pyscf.cc.ccsd.update_amps`` and
+    ``_add_ovvv_`` and reproduces them only as long as they are what they
+    were.  So a PySCF class that brings its own ``update_amps`` keeps it, and
+    so does a PySCF release whose two functions differ from the ones the
+    split update was compared with (:data:`VERIFIED_UPDATE_AMPS`), unless
+    ``tuning['ccsd_terms_unverified_pyscf']`` is set."""
     base = type(mycc)._hyperqc_base
     if getattr(base, "update_amps", None) is not getattr(_ccsd, "update_amps", object()):
         return f"{base.__module__}.{base.__name__} does not use pyscf.cc.ccsd.update_amps"
+    if (update_amps_digest() not in VERIFIED_UPDATE_AMPS
+            and not get_config().tuning.get("ccsd_terms_unverified_pyscf", False)):
+        known = ", ".join(sorted(set(VERIFIED_UPDATE_AMPS.values())))
+        return (f"update_amps of PySCF {pyscf.__version__} is not one the split update was "
+                f"compared with (PySCF {known}); run tests/test_ccsd_terms.py, or set "
+                "tuning['ccsd_terms_unverified_pyscf']")
     return None
 
 

@@ -384,3 +384,39 @@ def test_float32_ladder_integrals_stay_when_the_terms_would_not_fit_anyway(water
     assert lad["scheme"] == "delta" and sorted(lad["plans"]) == ["float32", "float64"]
     assert lad["fp32"] >= 5 and lad["notes"] == []
     assert abs(my.e_corr - ref.e_corr) < 1e-8
+
+
+# ------------------------------------------------- the PySCF it was verified on
+def test_installed_pyscf_is_one_the_split_update_was_compared_with():
+    """Fails after a PySCF upgrade that touched ``update_amps`` or
+    ``_add_ovvv_``.  When the other tests of this file pass with the new
+    release, add the digest below to ``hq_cc.VERIFIED_UPDATE_AMPS``."""
+    import pyscf
+
+    digest = hq_cc.update_amps_digest()
+    assert digest in hq_cc.VERIFIED_UPDATE_AMPS, (
+        f"PySCF {pyscf.__version__}: digest {digest} is not in VERIFIED_UPDATE_AMPS")
+
+
+@pytest.mark.gpu
+def test_unverified_pyscf_keeps_its_own_update_amps(water, monkeypatch):
+    mf, ref = water["df"]
+    monkeypatch.setattr(hq_cc, "VERIFIED_UPDATE_AMPS", {"0" * 64: "0.0"})
+    my = _accelerated(mf)
+    reason = hq_cc.split_update_reason(my)
+    assert "not one the split update was compared with (PySCF 0.0)" in reason
+    with hyperqc.config_context(tuning=ACCELERATE):
+        with pytest.warns(HyperQCFallbackWarning, match="apart from the ladder"):
+            my.kernel()
+    assert my.hyperqc_info["terms"] == {"device": "cpu", "reason": reason}
+    assert my.hyperqc_info["ladder"]["fp64_device"] >= 5
+    assert abs(my.e_corr - ref.e_corr) < 1e-10
+    # the user's own responsibility, on request
+    with hyperqc.config_context(tuning={**ACCELERATE, "ccsd_terms_unverified_pyscf": True}):
+        my = _accelerated(mf)
+        assert hq_cc.split_update_reason(my) is None
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", HyperQCFallbackWarning)
+            my.kernel()
+    assert my.hyperqc_info["terms"]["device"] == "cuda"
+    assert abs(my.e_corr - ref.e_corr) < 1e-10
