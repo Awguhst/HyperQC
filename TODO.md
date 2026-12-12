@@ -2,14 +2,6 @@
 
 Concrete, small-to-medium items. Larger directions are in `ROADMAP.md`.
 
-## In progress (2026-12-11)
-- [ ] Local branch `startup-cost` (on top of `3891414`, not merged): integral-stream blocks
-      capped at 64 MiB, calibration key computed without a CUDA context, compiler lookup only
-      in the full hardware report, an optional BLAS-thread limit for offloaded CCSD iterations
-      (`tuning['ccsd_blas_threads']`, off), and a `cc` suite with three warm runs for the
-      small systems. Its tests pass. It waits for old-against-new measurements on mains
-      power; after a merge the HyperQC engines of every suite must be measured again.
-
 ## Correctness and robustness
 - [ ] Run the test suite on native Windows (CPU and CuPy paths) and on a CPU-only Linux machine.
 - [ ] Test the SCF wrapper for UKS, ROHF and X2C objects, or mark them as fallback.
@@ -20,9 +12,14 @@ Concrete, small-to-medium items. Larger directions are in `ROADMAP.md`.
       records only (`research/references/README.md`).
 
 ## Performance
-- [ ] Cache the hardware profile on disk (keyed by stable hardware facts, with an expiry).
-- [ ] CCSD: tell the user when PySCF's remaining `max_memory` (after the GPU runtime's
-      resident memory) forces minimum-size blocks; consider an opt-in compensation.
+- [ ] Cache the hardware profile on disk (keyed by stable hardware facts, with an expiry), and
+      break down the 0.8 s that a job routed to PySCF still costs in a fresh process (D-074).
+- [x] CCSD: tell the user when PySCF's remaining `max_memory` (after the GPU runtime's
+      resident memory) leaves only small blocks (`HyperQCPerformanceWarning`,
+      `hyperqc_info["memory"]`). Not planned: raising `max_memory` on the user's behalf.
+- [ ] CCSD: the resident memory of the GPU runtime (about 0.7 GB) is what pushes PySCF's
+      blocks down at a tight `max_memory`; check whether loading fewer CUDA libraries
+      (cuSOLVER, cuSPARSE and cuTENSOR are not needed by the ladder) lowers it.
 - [ ] Pinned staging buffers for the CCSD ladder's `tau` and `H` copies (about 0.1 s per
       float32 call is transfer and host arithmetic).
 - [ ] Use the pair symmetry `(ac|bd) = (bd|ac)` in the CCSD block plan (halves the assembly).

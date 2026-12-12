@@ -47,6 +47,30 @@ def test_auto_keeps_small_systems_on_the_cpu(water_dimer, dimer_rhf):
     assert any(d["op"] == "scf" and d["choice"] == "pyscf" for d in decisions)
 
 
+def test_small_scf_in_auto_mode_does_not_import_gpu4pyscf():
+    """``device="auto"`` keeps a small SCF on PySCF because of its size alone: GPU4PySCF,
+    CuPy and the CUDA libraries are not imported for it (checked in a fresh interpreter,
+    this one has them loaded)."""
+    import os
+    import subprocess
+    import sys
+
+    code = (
+        "import sys\n"
+        "from pyscf import gto, scf\n"
+        "import hyperqc\n"
+        "mol = gto.M(atom='O 0 0 0.117; H 0 0.757 -0.470; H 0 -0.757 -0.470', basis='sto-3g',\n"
+        "            verbose=0)\n"
+        "mf = hyperqc.accelerate(scf.RHF(mol).density_fit())\n"
+        "mf.kernel()\n"
+        "assert mf.converged and mf.hyperqc_info['engine'] == 'pyscf', mf.hyperqc_info\n"
+        "loaded = sorted(m for m in sys.modules if m.split('.')[0] in ('cupy', 'gpu4pyscf'))\n"
+        "assert not loaded, loaded[:5]\n")
+    out = subprocess.run([sys.executable, "-c", code], env=dict(os.environ),
+                         capture_output=True, text=True, timeout=300)
+    assert out.returncode == 0, out.stderr[-2000:]
+
+
 def test_accelerate_is_idempotent(water_dimer):
     from pyscf import scf
 

@@ -20,7 +20,11 @@ benchmarked on the reference machine; anything less is listed as partial with wh
 
 1. **CCSD `ovvv` terms on the GPU**, concurrent with the `voov` terms on the CPU. Measured
    potential: one DF-CCSD iteration of naphthalene/cc-pVDZ from about 11.5 s to about 6-7 s.
-2. **Cache the hardware profile between processes** to remove the 2-3 s start-up cost.
+2. **Start-up cost.** A job that is routed to PySCF costs about 0.8 s more than PySCF alone in
+   a fresh process; caching the hardware profile between processes should remove most of
+   that. The first accelerated call costs about 2 s more than a warm one (CUDA context,
+   cuBLAS, kernel compilation, page-locked buffers); a persistent kernel cache and smaller
+   staging buffers are the candidates there (D-073, D-074).
 3. **Derive the constant thresholds from the calibration** (SCF delegation, CCSD routing,
    BLAS thread rule) and confirm them on a second machine.
 4. **Hybrid three-centre integrals** for DF-MP2 (CPU and GPU generating blocks concurrently).

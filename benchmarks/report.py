@@ -351,7 +351,20 @@ def markdown(rows: list[dict[str, Any]], name: str, suite: dict[str, Any],
                f"{min((r['started'] or '') for r in rows)[:10]}.")
     out.append(f"- Hardware: {_hardware_line()}.")
     out.append("- Software: " + ", ".join(f"{k} {v}" for k, v in versions.items()
-                                          if v and k not in ("platform",)) + ".")
+                                          if v and k not in ("platform", "hyperqc_git_commit"))
+               + ".")
+    commits: dict[str, int] = {}
+    for r in rows:
+        c = (r["versions"] or {}).get("hyperqc_git_commit")
+        if c:
+            commits[c] = commits.get(c, 0) + 1
+    if len(commits) == 1:
+        out.append(f"- HyperQC commit: `{next(iter(commits))}`.")
+    elif commits:
+        out.append("- HyperQC commits: " + ", ".join(
+            f"`{c}` ({n} cases)" for c, n in sorted(commits.items(), key=lambda kv: -kv[1]))
+            + ". The suite was not measured at a single commit; see `BENCHMARK_RESULTS.md` for "
+              "what changed between them.")
     counts = sorted({int(r["warm_n"]) for r in ok if r.get("warm_n")})
     n_txt = (f"{counts[0]}" if len(counts) == 1 else
              f"{counts[0]} to {counts[-1]} (fewer for the long cases)") if counts else "no"

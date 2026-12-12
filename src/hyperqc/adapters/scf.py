@@ -121,10 +121,11 @@ class _DelegatingSCF:
             return "pyscf", "device='cpu'"
         if not cfg.allow_gpu4pyscf:
             return "pyscf", "allow_gpu4pyscf=False"
-        if not gpu4pyscf_available():
-            return "pyscf", "GPU4PySCF or a CUDA device is not available"
         nao = self.mol.nao_nr()                      # type: ignore[attr-defined]
         if device == "auto":
+            # decided from the size alone, before GPU4PySCF is looked for: importing it
+            # loads CuPy and the CUDA libraries (about 1 s and 0.4 GB of resident memory),
+            # which a job that stays on the CPU should not pay for
             is_dft = hasattr(self, "xc") and hasattr(self, "grids")
             default = DELEGATE_MIN_NAO_DFT if is_dft else DELEGATE_MIN_NAO
             min_nao = int(cfg.tuning.get("scf_delegate_min_nao", default))
@@ -132,6 +133,8 @@ class _DelegatingSCF:
                 kind = "DFT" if is_dft else "HF"
                 return "pyscf", (f"{nao} basis functions < measured GPU crossover for {kind} "
                                  f"({min_nao})")
+        if not gpu4pyscf_available():
+            return "pyscf", "GPU4PySCF or a CUDA device is not available"
         return "gpu4pyscf", f"{nao} basis functions"
 
     def scf(self, dm0: Any = None, **kwargs: Any) -> Any:

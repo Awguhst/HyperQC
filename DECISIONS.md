@@ -111,6 +111,12 @@ Measured on mains power, fresh process, CCSD of a small molecule that `auto` rou
 (three runs each): PySCF alone 1.6-1.9 s; HyperQC before 3.8-5.2 s with CuPy imported and
 551 MB resident; after 2.4-2.6 s, CuPy not imported, 182 MB resident. About 0.8 s of
 start-up remains and has not been broken down.
+The SCF adapter had the same flaw in another place: it asked whether GPU4PySCF can be
+imported before it looked at the size of the system, so an SCF that `auto` keeps on PySCF
+still loaded GPU4PySCF, CuPy and the CUDA libraries (first run of a process 1.8 s for
+water/def2-TZVPP DF-RHF against 0.3 s for PySCF and 0.8 s with `device="cpu"`; 0.52 GiB
+resident against 0.13 GiB). The size check now comes first
+(`test_small_scf_in_auto_mode_does_not_import_gpu4pyscf`).
 
 ## Memory
 
