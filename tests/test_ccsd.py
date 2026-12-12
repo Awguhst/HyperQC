@@ -445,6 +445,7 @@ def test_small_blocks_from_max_memory_are_reported_once(water):
         mem = my.hyperqc_info["memory"]
         assert mem["limited"] and mem["min_headroom_mb"] < 0 and mem["max_memory_mb"] == 50
         assert mem["min_block"] == pyscf_ccsd.BLKMIN < mem["nvir"]
+        assert my.hyperqc_info["blas_threads"] is None   # squeezed blocks need the BLAS threads
         assert abs(my.e_corr - ref.e_corr) < 1e-10
 
         my = hyperqc.accelerate(cc.CCSD(mf, frozen=1), device="cuda")
@@ -455,6 +456,7 @@ def test_small_blocks_from_max_memory_are_reported_once(water):
         mem = my.hyperqc_info["memory"]
         assert not mem["limited"] and mem["min_headroom_mb"] > 0
         assert mem["min_block"] == mem["nvir"]
+        assert my.hyperqc_info["blas_threads"] == 1
 
 
 @pytest.mark.gpu

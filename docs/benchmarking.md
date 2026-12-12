@@ -76,8 +76,9 @@ python benchmarks/report.py reports/raw/mp2 --out reports/benchmarks --name mp2
 ```
 
 Suites: `smoke`, `mp2`, `mp2-more`, `mp2-large`, `mp2-memory` (small VRAM/RAM budgets), `scf`,
-`cc`. Records are written to `reports/raw/<suite>/` (not in version control); reports to
-`reports/benchmarks/` as Markdown, CSV, JSON and PNG figures.
+`cc`, `cc-small` (two small molecules around the CCSD routing thresholds), `cc-memory` (one
+CCSD case at a larger `max_memory`). Records are written to `reports/raw/<suite>/` (not in
+version control); reports to `reports/benchmarks/` as Markdown, CSV, JSON and PNG figures.
 
 A single case:
 

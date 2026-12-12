@@ -519,3 +519,15 @@ water/cc-pVTZ, with the start-up of CUDA) took 2.98 s.
 Not done: the rule does not ask whether CUDA is already running in the process, in which case
 the GPU ladder would also pay for the smaller conventional jobs (0.04 to 1 s per calculation
 in the second table). The constants are those of one machine.
+
+*Squeezed blocks (added after the first re-measurement).* With the rule above the `cc` suite
+measured conventional CCSD on naphthalene/cc-pVDZ at `max_memory` = 3000 MB at 286 s in the
+second run of the process, against 188 s before. Two runs per process with the block size of
+`update_amps` traced (D-078), one process with one BLAS thread and one with the pools
+untouched: as long as PySCF's blocks hold 17 or more of the 146 virtual orbitals an iteration
+takes 11 to 16 s either way; at blocks of 8 it takes 22 s with one thread and 18 to 20 s
+without; at blocks of 5 or 6 it takes 33 to 34 s with one thread, where the pools untouched
+gave 21.6 and 22.5 s (the trace behind D-078). Whole runs: 204 s and 280 s with one thread,
+200 s and 233 s without. With blocks that small PySCF's terms need the BLAS threads, so the
+limit is lifted for the rest of the calculation as soon as the warning of D-078 applies (blocks
+below an eighth of the virtual orbitals), and `hyperqc_info["blas_threads"]` then reads `None`.

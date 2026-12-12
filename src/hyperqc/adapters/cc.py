@@ -50,7 +50,8 @@ def cpu_blas_threads() -> Optional[int]:
     (D-079).  It does *not* hold for a large density-fitted CCSD run by PySCF
     alone, whose ladder is a NumPy product and needs the threads, so the limit
     is applied only where HyperQC decided the route: the ladder is on the GPU,
-    or the problem was handed to PySCF as small.
+    or the problem was handed to PySCF as small.  Nor does it hold once
+    ``max_memory`` has squeezed PySCF's blocks; the limit is lifted then.
     ``tuning['ccsd_blas_threads']`` overrides the number (0: no limit).
     """
     forced = get_config().tuning.get("ccsd_blas_threads")
@@ -253,6 +254,9 @@ class _LadderMixin:
         mem["min_block"] = min(mem["min_block"], block)
         if block < max(_ccsd.BLKMIN + 1, nvir // 8) and not mem["limited"]:
             mem["limited"] = True
+            # With blocks this small PySCF's terms need the BLAS threads (measured: 33 s per
+            # iteration with one thread against 22 s at blocks of 5 of 146, D-079).
+            self._hyperqc_release_blas()
             get_profiler().record_decision("ccsd-cpu-terms", "small blocks", block=block, nvir=nvir,
                                            resident_mb=round(resident), max_memory_mb=round(limit))
             if get_config().warn_on_fallback:
@@ -328,7 +332,8 @@ class _LadderMixin:
 
     def _hyperqc_release_blas(self) -> None:
         """Give the BLAS pools back in mid-step: the ladder has fallen back to
-        PySCF, which then runs alone and keeps its own thread configuration."""
+        PySCF, which then runs alone and keeps its own thread configuration,
+        or ``max_memory`` has squeezed PySCF's blocks."""
         release = self.__dict__.pop("_hyperqc_blas_release", None)
         if release is not None:
             release()

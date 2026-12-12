@@ -131,9 +131,9 @@ SUITES: dict[str, tuple[str, list[Case]]] = {
                   ("water10", "def2-tzvpp"), ("vitamin_c", "def2-tzvpp")], "df-rhf")
             + _scf([("water", "def2-tzvpp"), ("water5", "def2-svp"), ("benzene", "def2-tzvpp"),
                     ("vitamin_c", "def2-tzvpp")], "df-rks", xc="b3lyp")),
-    # The two small systems get three warm runs and all three PySCF configurations.  One
-    # naphthalene run takes minutes: one warm run, and PySCF without the single-BLAS-thread
-    # configuration, which the small systems show to be the slower one for CCSD.
+    # The two small systems get three warm runs and every engine.  One naphthalene run takes
+    # minutes: one warm run, PySCF with AVX2 kernels with and without the single BLAS thread
+    # (which of the two is faster depends on the size and on the kind of integrals).
     "cc": ("frozen-core closed-shell CCSD to PySCF's default convergence on a converged RHF "
            "reference: integral transformation plus iterations (HyperQC: particle-particle "
            "ladder on the GPU, the other terms concurrently on the CPU)",
@@ -141,9 +141,10 @@ SUITES: dict[str, tuple[str, list[Case]]] = {
                CC_ENGINES_SMALL, repeats=3)
            + _cc([("water", "cc-pvtz"), ("benzene", "cc-pvdz")], "df-ccsd",
                  CC_ENGINES_SMALL, repeats=3)
-           + _cc([("naphthalene", "cc-pvdz")], "df-ccsd")
+           + _cc([("naphthalene", "cc-pvdz")], "df-ccsd",
+                 ("pyscf@stock", "pyscf", "pyscf@tuned", "hyperqc-auto", "hyperqc-balanced"))
            + _cc([("naphthalene", "cc-pvdz")], "ccsd",
-                 ("pyscf", "hyperqc-auto", "hyperqc-balanced"))
+                 ("pyscf", "pyscf@tuned", "hyperqc-auto", "hyperqc-balanced"))
            + _cc([("naphthalene", "cc-pvdz")], "ccsd", ("gpu4pyscf@stock", "gpu4pyscf"),
                  repeats=0)),
     # PySCF sizes the blocks of its CCSD terms from max_memory minus the resident set, and
@@ -151,7 +152,16 @@ SUITES: dict[str, tuple[str, list[Case]]] = {
     "cc-memory": ("conventional CCSD on naphthalene/cc-pVDZ with max_memory = 4000 MB instead "
                   "of the 3000 MB of the 'cc' suite (same protocol otherwise)",
                   _cc([("naphthalene", "cc-pvdz")], "ccsd",
-                      ("pyscf", "hyperqc-auto", "hyperqc-balanced"), max_memory_mb=4000)),
+                      ("pyscf", "pyscf@tuned", "hyperqc-auto", "hyperqc-balanced"),
+                      max_memory_mb=4000)),
+    # Between water/cc-pVTZ and benzene/cc-pVDZ of 'cc': few occupied orbitals with many
+    # virtuals, and a small alkane.  This is where the routing thresholds of D-079 lie.
+    "cc-small": ("frozen-core closed-shell CCSD and DF-CCSD on two small molecules (same "
+                 "protocol as 'cc'; GPU4PySCF's CCSD is covered there)",
+                 _cc([("water", "cc-pvqz"), ("alkane4", "cc-pvdz")], "ccsd",
+                     ("pyscf", "pyscf@tuned", "hyperqc-auto"), repeats=3)
+                 + _cc([("water", "cc-pvqz"), ("alkane4", "cc-pvdz")], "df-ccsd",
+                       ("pyscf", "pyscf@tuned", "hyperqc-auto"), repeats=3)),
 }
 
 
