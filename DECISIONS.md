@@ -229,6 +229,28 @@ anthracene/cc-pVTZ), which PySCF and HyperQC do not do. The benchmark gives GPU4
 reference energy instead, so only the correlation step is timed for every engine. Numbers
 quoted before this correction overstated HyperQC's advantage and are not used anywhere.
 
+### D-077 GPU4PySCF is benchmarked with cuTENSOR loaded, and as installed (adopted)
+With the pip wheels of this environment (CuPy 14.2, `cutensor-cu12` 2.9) a plain Python
+process cannot import `cupyx.cutensor`: the loader does not find `libcutensor.so.2` /
+`libcutensorMg.so.2`. GPU4PySCF then sets its contraction engine to `cupy.einsum` and prints
+one warning line. HyperQC pre-loads the two libraries in its own processes
+(`_cuda_env.py`), so every GPU4PySCF calculation started *through* HyperQC had cuTENSOR, and
+every GPU4PySCF calculation started by the benchmark worker did not. Found on 2026-12-11
+because HyperQC's delegated DF-RHF runs were 1.2 to 1.36 times faster than GPU4PySCF called
+directly, with identical iteration counts and energies, which delegation cannot explain; the
+resident memory differed too (1.43 GiB against 0.76 GiB: cuTENSOR).
+All GPU4PySCF records measured until then were discarded. The worker now performs the same
+pre-load for the GPU4PySCF engines, `gpu4pyscf@stock` keeps the installation as it is (and
+PySCF's stock BLAS kernels), every record stores the contraction backend GPU4PySCF reports,
+and ratios are taken against the faster configuration. Measured in the final round (warm
+medians, as installed / with cuTENSOR): DF-MP2 float64 0.56 / 0.50 s (benzene/cc-pVTZ) to
+8.11 / 6.79 s (anthracene/cc-pVTZ), 1.02 to 1.29 times; DF-RHF 0.73 / 0.69 s
+(water5/def2-SVP) to 18.1 / 13.4 s (water10/def2-TZVPP), 1.07 to 1.38 times. With cuTENSOR
+loaded on both sides, HyperQC's delegated DF-RHF takes the same time as GPU4PySCF (1.47 /
+1.40 s, 11.2 / 11.4 s, 13.6 / 13.4 s).
+The lesson is the one of D-053 and D-071: a baseline has to be run in the state its own
+documentation recommends, and the harness has to record enough to show that it was.
+
 ### D-054 `gpu4pyscf-libxc-cuda12x` 0.9.0 is excluded (adopted)
 With 0.9.0, GPU4PySCF 1.9.3 crashes with a segmentation fault in `libgdft.GDFT_xc_gga` for
 hybrid functionals (`hyb_gga_xc_b3lyp`; LDA and GGA functionals work), with or without HyperQC
@@ -390,3 +412,24 @@ throttled GPU. The suite runner now times an SGEMM (4096 squared) and a DGEMM (2
 in a process of its own before each case and stores both rates with the record
 (`--no-gpu-probe` skips it); the report gives median and range and names cases more than
 15 % below the median.
+
+### D-078 An accelerated CCSD warns when `max_memory` squeezes PySCF's blocks (adopted)
+In the `cc` suite the second conventional CCSD of a process was slower than the first
+(naphthalene/cc-pVDZ, `max_memory` = 3000 MB: 176 s, then 199 s). Two consecutive runs in one
+process with the resident memory traced at every iteration (mains power, 229 s and 228 s in
+total) show why. PySCF sizes the blocks of `update_amps` from `max_memory` minus the resident
+set. In the second run, iterations took 10-11 s while that left blocks of 28 or more of the
+146 virtual orbitals, 14.5 s at 13, and 20-23 s at 5-8; in the first run 11-14 s at 31 or
+more and 14-16 s at 15-20. The resident set grows by about 1.1 GB during the iterations, and
+after the first run the process holds about 0.77 GB more than before it (0.5 GB anonymous
+memory, 0.1 GB of mapped libraries, 0.1 GB of driver mappings): the GPU runtime, which PySCF
+alone does not have, plus whatever the allocator keeps. The second run is 130 to 180 MB above
+the first at the same iteration, which is enough to cross the edge. Nothing grows without
+bound: the resident size after the second run is 65 MB above that after the first.
+HyperQC does not raise `max_memory` for the user (the limit is theirs). It repeats PySCF's
+block-size formula at every iteration, records the smallest block and headroom in
+`hyperqc_info["memory"]`, and emits one `HyperQCPerformanceWarning` per calculation when the
+block falls below an eighth of the virtual space (18 here: iterations are then 1.2 to 2 times
+slower than with large blocks). The benchmark suites keep 3000 MB for every
+engine; the `cc-memory` suite measures the same case at 4000 MB for PySCF and HyperQC.
+

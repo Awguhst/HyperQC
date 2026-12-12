@@ -19,3 +19,14 @@ First development snapshot. Nothing has been published.
 - Compatibility matrix (Python, JSON, Markdown), precision policies, fallback warnings.
 - Benchmark worker, suites and report generator; research index, literature review and
   decision log.
+- Benchmarks record the machine state (power source, suspends, CPU and GPU speed probes),
+  wait for mains power, and run GPU4PySCF both as installed and with cuTENSOR loaded.
+- `HyperQCPerformanceWarning` when `max_memory` leaves PySCF only small blocks next to the
+  GPU runtime in an accelerated CCSD; `tuning['ovl_stream_block_bytes']`,
+  `tuning['ccsd_blas_threads']`.
+
+### Changed
+- The first accelerated call of a process is about 2.5 s shorter (integral-stream blocks
+  capped at 64 MiB; calibration key without a CUDA context; compiler lookup only for the
+  full hardware report). Jobs that `device="auto"` routes to PySCF no longer import CuPy or
+  GPU4PySCF.

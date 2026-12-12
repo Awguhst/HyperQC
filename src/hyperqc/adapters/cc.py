@@ -227,8 +227,8 @@ class _LadderMixin:
         formula of ``pyscf.cc.ccsd.update_amps``; it is used for this report
         only.  Nothing is changed on the user's behalf: when the blocks fall
         below an eighth of the virtual space (measured: iterations take
-        1.4 to 2 times as long from there on) a warning is emitted, once per
-        calculation.
+        1.2 to 2 times as long from there on, D-078) a warning is emitted,
+        once per calculation.
         """
         from pyscf import lib
 
