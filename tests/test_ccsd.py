@@ -19,6 +19,7 @@ from hyperqc.adapters import cc as hq_cc
 from hyperqc.errors import HyperQCFallbackWarning, HyperQCMemoryError, HyperQCPerformanceWarning
 from hyperqc.kernels.ccsd import (UNPACK_FLOP_EQUIVALENT, LadderEngine, ladder_cpu_flops,
                                   ladder_flops, pair_tables, small_ladder)
+from hyperqc.memory.allocator import get_memory_manager
 
 NVIR, NOCC, NAUX = 11, 4, 30
 ACCELERATE = {"ccsd_upstream_below_s": 0.0}
@@ -242,6 +243,48 @@ def test_increment_scheme_tracks_a_converging_sequence(ints, source):
     assert info["fp32"] == n and info["fp64_device"] == info["references"]
     # the last calls are far more accurate than plain float32 could be
     assert err < 1e-9 * abs(want).max()
+
+
+@pytest.mark.gpu
+def test_engine_gives_up_its_float32_integrals_on_request(ints):
+    """For a caller with a better use for the device memory: float64 on the
+    device from then on, the float32 integrals and their reservation gone."""
+    _vvl, v = ints
+    ref = _reference(v)
+    mgr = get_memory_manager()
+    eng = LadderEngine(NOCC, NVIR, vvvv=v, reference=ref, precision="balanced")
+    try:
+        spare = eng.reduced_precision_bytes()
+        assert eng.info()["scheme"] == "delta" and spare == eng.plans["float32"].nbytes > 0
+        eng.contract(_tau(3))                       # one call in the increment scheme
+        before = eng.info()
+        reserved = mgr.reserved("vram")
+        assert eng.release_reduced_precision("the memory is needed elsewhere") == spare
+        assert mgr.reserved("vram") == reserved - spare
+        assert eng.reduced_precision_bytes() == 0
+        assert eng.release_reduced_precision("again") == 0
+        tau = _tau(4)
+        got = eng.contract(tau)
+        info = eng.info()
+    finally:
+        eng.close()
+    want = ref(tau)
+    assert abs(got - want).max() < 1e-11 * abs(want).max()
+    assert info["precision_mode"] == "balanced" and info["scheme"] == "fp64"
+    assert list(info["plans"]) == ["float64"]
+    assert info["notes"] == ["the memory is needed elsewhere"]
+    assert info["fp32"] == before["fp32"] == 1
+    assert info["fp64_device"] == before["fp64_device"] + 1 and info["fp64_cpu"] == 0
+    # an engine that does not hold both precisions on the device keeps what it has
+    for mode in ("strict", "experimental_fast"):
+        eng = LadderEngine(NOCC, NVIR, vvvv=v, reference=ref, precision=mode)
+        try:
+            plans = list(eng.plans)
+            assert eng.reduced_precision_bytes() == 0
+            assert eng.release_reduced_precision("not applicable") == 0
+            assert list(eng.plans) == plans and eng.info()["notes"] == []
+        finally:
+            eng.close()
 
 
 @pytest.mark.gpu

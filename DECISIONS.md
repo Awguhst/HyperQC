@@ -672,3 +672,56 @@ belongs to.
 whose time goes into transposes, about 1.8 s of the 4.3 s for naphthalene) could move to the
 device where it has time left. Systems whose `(ov|vv)` integrals do not fit in VRAM next to
 the ladder get the previous division; a blocked device plan would be needed for them.
+
+### D-081 CCSD: the device terms get the VRAM before the float32 copy of the ladder integrals (adopted)
+*What the benchmark showed.* The suites measured at `0fb3bf3`, the commit of D-080, have
+naphthalene/cc-pVDZ in both precision modes (seconds, one warm run; cold run in parentheses):
+
+| | float64 (`strict`) | float32 increments (`balanced`) |
+|---|---:|---:|
+| density-fitted | 61.7 (64.0) | 131 (135) |
+| conventional, `max_memory` 3000 MB | 159 (108) | 310 (330) |
+| conventional, `max_memory` 4000 MB | 119 (130) | 195 (202) |
+
+The increment scheme keeps the ladder integrals on the device twice, 1757 MiB in float64 for
+the references and 879 MiB in float32. That left 1536 MiB of the VRAM budget, of which a plan
+may claim 92 %: less than the integrals of the device terms (490 MiB), their work arrays
+(711 MiB with the smallest batch) and the work arrays of the ladder (343 MiB) need together.
+So in `balanced` mode the terms of D-080 fell back to PySCF's `update_amps`, with the
+warning, and the mode cost a factor of 1.6 to 2.1 where `strict` did not.
+
+*What the two uses of that memory are worth.* The float32 increments save device time for
+the ladder only: 6.0 s instead of 13.6 s for the eleven evaluations of the naphthalene run.
+The device is not what an iteration waits for (D-080: the CPU share takes 4.3 to 4.4 s per
+iteration, the device 3.7 s), and where both precisions and the terms fit, the mode changes
+nothing (benzene: 7.28 s against 7.23 s conventional, 6.23 s against 6.20 s density-fitted).
+The device terms are worth the difference in the table.
+
+*Decision.* When the device terms do not fit next to both copies of the ladder integrals and
+would fit without the float32 copy, the ladder engine frees the float32 integrals and goes on
+in float64 on the device (`LadderEngine.release_reduced_precision`; the adapter asks
+`ccsd_terms.batch_size` first, with and without those bytes). `hyperqc_info["ladder"]` then
+has `scheme: "fp64"`, one plan and a note that says why, and the profiler records the
+decision. There is no warning: nothing falls back to PySCF, and the result is the float64
+one. When the terms would not fit either way, nothing is released: the increments stay and
+PySCF's `update_amps` runs beside the ladder as in D-080. An engine that has only float32
+integrals on the device (its float64 references run on the CPU) is not touched, and neither
+is `experimental_fast`.
+
+*Measured before the suites were repeated.* naphthalene/cc-pVDZ, density-fitted, `balanced`,
+first run of a process on mains power: 66.6 s (135 s before), eleven float64 ladder
+evaluations, terms on the device with the same batch as in `strict` (19 occupied orbitals),
+correlation energy -1.345238738427, which is the `strict` value in all digits printed.
+benzene/cc-pVDZ still runs the increment scheme (10 float32 increments, 1 reference). Tests:
+the engine method on its own; a VRAM budget computed so that exactly one copy of the ladder
+integrals fits beside the terms (conventional and density-fitted); and the case in which the
+terms cannot fit, where the float32 integrals must stay.
+
+*Consequence.* For CCSD `balanced` is now `strict` at the sizes where the memory is short,
+and unchanged below them. It still brings no gain for CCSD on this machine (D-078).
+
+*Not tried.* The opposite order: keep the float32 integrals and the terms, give up the
+float64 integrals, and let the one or two float64 references of a run be PySCF's ladder on
+the CPU. That holds 879 MiB less than this decision does. It can only pay once the ladder is
+what an iteration waits for, which needs more of the CPU share on the device first (D-080,
+"Not done").

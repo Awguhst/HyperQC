@@ -448,6 +448,48 @@ class LadderEngine:
         sizes = [self._transient(p.dtype.itemsize) for p in self.plans.values()]
         return int(max(sizes, default=0))
 
+    def reduced_precision_bytes(self) -> int:
+        """Device bytes :meth:`release_reduced_precision` would give back: the
+        float32 integrals of the increment scheme when the float64 ones are
+        on the device as well, 0 otherwise."""
+        if self.mode == "delta" and "float64" in self.plans and "float32" in self.plans:
+            plan = self.plans["float32"]
+            res = plan.reservation
+            return int(res.nbytes if res is not None else plan.nbytes)
+        return 0
+
+    def release_reduced_precision(self, reason: str) -> int:
+        """Continue in float64 on the device and free the float32 integrals.
+
+        For a caller that has a better use for the device memory than float32
+        increments of the ladder.  Does nothing (and returns 0) unless
+        :meth:`reduced_precision_bytes` is positive: an engine that has only
+        float32 integrals on the device keeps them, because its float64
+        evaluations would run on the CPU.  ``reason`` goes into the notes of
+        :meth:`info`.  Returns the device bytes released."""
+        if self._closed or not self.reduced_precision_bytes():
+            return 0
+
+        def release() -> int:
+            freed = self.reduced_precision_bytes()
+            plan = self.plans.pop("float32", None)
+            if plan is None:
+                return 0
+            plan.free()
+            self.mode = "fp64"
+            self._state = _DeltaState()
+            self._msamp = None
+            self._signs.pop("float32", None)
+            self.notes.append(reason)
+            get_memory_manager().release_cached_device_memory()
+            return freed
+
+        freed = int(self._call(release))
+        if freed:
+            get_profiler().record_decision("ccsd:ladder:precision", "float64", reason=reason,
+                                           released_bytes=freed)
+        return freed
+
     # -- construction --------------------------------------------------------
     def d_sign(self, dtype: np.dtype) -> Any:
         key = np.dtype(dtype).name

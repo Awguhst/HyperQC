@@ -38,7 +38,7 @@ from ..core.profiler import get_profiler
 from ..errors import HyperQCFallbackWarning, HyperQCMemoryError, HyperQCPerformanceWarning
 from ..hardware.topology import limit_blas_threads
 from ..kernels.ccsd import LadderEngine, small_ladder
-from ..kernels.ccsd_terms import DeviceTerms
+from ..kernels.ccsd_terms import DeviceTerms, batch_size
 from .cc_cpu import amplitudes_from_residuals, cpu_residuals, voov_block_size
 
 __all__ = ["CCSD", "RCCSD", "DFCCSD", "DFRCCSD", "cpu_blas_threads"]
@@ -138,8 +138,8 @@ class _LazyLadder:
 
     def get_terms(self) -> Optional[DeviceTerms]:
         """The device kernel of the ``(ov|vv)`` terms and the ``wVooV`` chain,
-        built on first use after the ladder engine (which keeps the priority
-        for VRAM)."""
+        built on first use after the ladder engine.  The float64 integrals of
+        the ladder keep the priority for VRAM; its float32 copy does not."""
         if self.terms is None and self.terms_reason is None:
             engine = self.get()
             if engine is None:
@@ -150,6 +150,15 @@ class _LazyLadder:
                 return None
             reason = split_update_reason(mycc)
             if reason is None:
+                # these terms are worth more than float32 increments of the
+                # ladder: when both do not fit, the float32 copy of the ladder
+                # integrals goes (D-081)
+                spare = engine.reduced_precision_bytes()
+                if (spare and batch_size(self.nocc, self.nvir, engine) < 1
+                        and batch_size(self.nocc, self.nvir, engine, spare) >= 1):
+                    engine.release_reduced_precision(
+                        "float32 increments not used: the device memory of the float32 "
+                        "integrals went to the other CCSD terms on the GPU")
                 try:
                     self.terms = DeviceTerms(
                         self.nocc, self.nvir, worker=engine,

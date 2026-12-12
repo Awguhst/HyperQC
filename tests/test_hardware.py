@@ -22,6 +22,17 @@ def test_probe_reports_no_internal_errors():
     assert prof.memory.total_bytes > 0
 
 
+def test_probe_closes_the_files_it_reads():
+    import gc
+    import warnings
+
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always", ResourceWarning)
+        discovery.detect(refresh=True)
+        gc.collect()
+    assert [str(w.message) for w in caught if issubclass(w.category, ResourceWarning)] == []
+
+
 @pytest.mark.gpu
 def test_gpu_is_detected_when_cupy_works():
     prof = discovery.detect(refresh=True)

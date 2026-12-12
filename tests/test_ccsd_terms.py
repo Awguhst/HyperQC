@@ -13,7 +13,7 @@ import hyperqc
 from hyperqc.adapters import cc as hq_cc
 from hyperqc.adapters.cc_cpu import amplitudes_from_residuals, cpu_residuals, voov_block_size
 from hyperqc.errors import HyperQCFallbackWarning, HyperQCMemoryError
-from hyperqc.kernels.ccsd_terms import DeviceTerms
+from hyperqc.kernels.ccsd_terms import DeviceTerms, _sizes, batch_size
 from hyperqc.memory.allocator import get_memory_manager
 
 ACCELERATE = {"ccsd_upstream_below_s": 0.0}
@@ -74,8 +74,8 @@ def _eia(my, eris, nocc):
     return eris.mo_energy[:nocc, None] - (eris.mo_energy[None, nocc:] + my.level_shift)
 
 
-def _accelerated(mf, **tuning):
-    my = hyperqc.accelerate(cc.CCSD(mf, frozen=1), device="cuda")
+def _accelerated(mf, precision="strict"):
+    my = hyperqc.accelerate(cc.CCSD(mf, frozen=1), device="cuda", precision=precision)
     my.conv_tol, my.conv_tol_normt = 1e-10, 1e-8
     return my
 
@@ -316,3 +316,71 @@ def test_split_update_only_replaces_pyscfs_own_update_amps(water, monkeypatch):
     assert len(seen) == my.hyperqc_info["ladder"]["calls"] >= 5
     assert my.hyperqc_info["terms"]["device"] == "cpu"
     assert abs(my.e_corr - ref.e_corr) < 1e-10
+
+
+# ------------------------------------------------- VRAM: terms before float32
+def _budget_for_one_ladder_precision(mf):
+    """A VRAM budget (GiB) in which the float64 ladder integrals and the
+    device terms fit, and the float32 copy of the ladder integrals on top of
+    them does not."""
+    with hyperqc.config_context(tuning=ACCELERATE):
+        my = _accelerated(mf)
+        eris = my.ao2mo()
+        engine = eris._hyperqc_ladder.get()
+        plan64 = engine.plans["float64"].nbytes
+        transient = engine.transient_bytes()
+        del eris, engine
+    nocc, nvir = my.nocc, my.nmo - my.nocc
+    device, fixed, per_k = _sizes(nocc, nvir)
+    smallest = device + fixed + 3 * per_k           # one occupied index per batch
+    return (plan64 + (smallest + transient) / 0.92 + plan64 / 4) / 2**30
+
+
+@pytest.mark.gpu
+@pytest.mark.parametrize("kind", ["conv", "df"])
+def test_device_terms_get_the_vram_before_float32_ladder_integrals(water, kind):
+    mf, ref = water[kind]
+    mgr = get_memory_manager()
+    reserved = mgr.reserved("vram")
+    budget = _budget_for_one_ladder_precision(mf)
+    # the control: without the device terms both ladder precisions fit, and the
+    # terms do not fit next to them
+    with hyperqc.config_context(vram_limit_gb=budget, tuning=ACCELERATE):
+        my = _accelerated(mf, "balanced")
+        eris = my.ao2mo()
+        engine = eris._hyperqc_ladder.get()
+        nocc, nvir = my.nocc, my.nmo - my.nocc
+        spare = engine.reduced_precision_bytes()
+        assert engine.mode == "delta" and spare > 0
+        assert batch_size(nocc, nvir, engine) < 1 <= batch_size(nocc, nvir, engine, spare)
+        del eris, engine
+        my = _accelerated(mf, "balanced")
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", HyperQCFallbackWarning)
+            my.kernel()
+    info = my.hyperqc_info
+    assert info["terms"]["device"] == "cuda" and info["terms"]["calls"] >= 5
+    lad = info["ladder"]
+    assert lad["precision_mode"] == "balanced" and lad["scheme"] == "fp64"
+    assert list(lad["plans"]) == ["float64"] and lad["fp32"] == 0
+    assert lad["fp64_device"] == lad["calls"] and lad["fp64_cpu"] == 0
+    assert len(lad["notes"]) == 1 and "float32 increments not used" in lad["notes"][0]
+    assert abs(my.e_corr - ref.e_corr) < 1e-10
+    assert mgr.reserved("vram") == reserved
+
+
+@pytest.mark.gpu
+def test_float32_ladder_integrals_stay_when_the_terms_would_not_fit_anyway(water):
+    mf, ref = water["conv"]
+    with hyperqc.config_context(tuning={**ACCELERATE, "ccsd_terms_batch_bytes": 1}):
+        my = _accelerated(mf, "balanced")
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            my.kernel()
+    assert len(_fallbacks(caught)) == 1
+    info = my.hyperqc_info
+    assert info["terms"]["device"] == "cpu"
+    lad = info["ladder"]
+    assert lad["scheme"] == "delta" and sorted(lad["plans"]) == ["float32", "float64"]
+    assert lad["fp32"] >= 5 and lad["notes"] == []
+    assert abs(my.e_corr - ref.e_corr) < 1e-8

@@ -74,9 +74,40 @@ from ..memory.allocator import get_memory_manager
 from ..memory.transfers import to_device, to_host
 from .ccsd import LadderEngine, pair_tables
 
-__all__ = ["DeviceTerms", "TermsJob", "TermsResult"]
+__all__ = ["DeviceTerms", "TermsJob", "TermsResult", "batch_size"]
 
 _MIB = 2**20
+
+
+def _sizes(nocc: int, nvir: int) -> tuple[int, int, int]:
+    """Device bytes of the integrals, of the work arrays that do not depend on
+    the batch, and of one occupied index of a batch."""
+    o, v = int(nocc), int(nvir)
+    npair = v * (v + 1) // 2
+    # resident: packed (ov|vv), (vo|ov), (oo|vv), (ov|oo)
+    device = (o * v * npair + 2 * o * o * v * v + o ** 3 * v) * 8
+    # work arrays of one call: at most six of the size of t2 at a time, the
+    # packed wooVV, two intermediates of size o^3 v, and per occupied index of
+    # a batch one unpacked (v, v, v) block (two more while it is gathered)
+    fixed = (6 * o * o * v * v + o * o * npair + 2 * o ** 3 * v) * 8
+    return device, fixed, v ** 3 * 8
+
+
+def batch_size(nocc: int, nvir: int, worker: LadderEngine, extra_bytes: int = 0) -> int:
+    """Occupied indices per batch of the ``(ov|vv)`` contraction that the VRAM
+    budget allows next to the ladder of ``worker``.  Below 1 the device terms
+    do not fit.
+
+    ``extra_bytes`` is device memory that would become available in addition:
+    the adapter asks with what the ladder could give up before it lets the
+    ladder give it up."""
+    device, fixed, per_k = _sizes(nocc, nvir)
+    cfg = get_config()
+    frac = float(cfg.tuning.get("ccsd_vram_fraction", 0.92))
+    available = get_memory_manager().available("vram") + int(extra_bytes)
+    room = frac * available - device - worker.transient_bytes() - fixed
+    cap = int(cfg.tuning.get("ccsd_terms_batch_bytes", 512 * _MIB))
+    return int(min(int(nocc), (min(room, cap) // per_k) - 2))
 
 
 @dataclass
@@ -138,21 +169,10 @@ class DeviceTerms:
         self._reservation: Any = None
         self._d: dict[str, Any] = {}
         self.stats: dict[str, Any] = {"calls": 0, "seconds": 0.0, "seconds_first": 0.0}
-        # resident: packed (ov|vv), (vo|ov), (oo|vv), (ov|oo)
-        self.device_bytes = (o * v * npair + 2 * o * o * v * v + o ** 3 * v) * 8
-        # work arrays of one call: at most six of the size of t2 at a time,
-        # the packed wooVV, two intermediates of size o^3 v, and per occupied
-        # index of a batch one unpacked (v, v, v) block (two more while it is
-        # gathered)
-        fixed = (6 * o * o * v * v + o * o * npair + 2 * o ** 3 * v) * 8
-        per_k = v ** 3 * 8
-        cfg = get_config()
-        frac = float(cfg.tuning.get("ccsd_vram_fraction", 0.92))
+        self.device_bytes, fixed, per_k = _sizes(o, v)
         mgr = get_memory_manager()
         available = mgr.available("vram")
-        room = frac * available - self.device_bytes - worker.transient_bytes() - fixed
-        cap = int(cfg.tuning.get("ccsd_terms_batch_bytes", 512 * _MIB))
-        k_batch = int(min(o, (min(room, cap) // per_k) - 2))
+        k_batch = batch_size(o, v, worker)
         if k_batch < 1:
             raise HyperQCMemoryError(
                 f"the integrals of the CCSD device terms ({self.device_bytes / _MIB:.0f} MiB) and "

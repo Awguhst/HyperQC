@@ -38,7 +38,8 @@ Attributes added to the returned object:
     (per precision: plan type and device bytes), call counts (`calls`, `fp64_device`,
     `fp64_cpu`, `fp32`, `references`), times (`setup_seconds`, `seconds`, `seconds_fp64`,
     `seconds_fp32`, `seconds_verify`), measured errors (`max_error`, `max_error_over_change`,
-    `last_error`, `last_error_over_change`), `notes`;
+    `last_error`, `last_error_over_change`), `notes`. In `balanced` mode `scheme` is
+    `"fp64"` with a note when the float32 integrals were freed for the other GPU terms;
   - `terms`: the rest of the amplitude update. `device` is `"cuda"` when the `(ov|vv)` terms
     and one chain of the `(vo|ov)` loop ran on the GPU next to HyperQC's CPU share
     (`device_bytes`, `k_batch`, `setup_seconds`, `calls`, `seconds`, and `seconds_first`,

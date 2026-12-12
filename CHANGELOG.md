@@ -34,6 +34,11 @@ First development snapshot. Nothing has been published.
   `hyperqc_info['memory']['min_block_term']` (D-080). When the integrals of these terms do
   not fit in VRAM, PySCF's `update_amps` runs beside the GPU ladder as before, with a
   warning.
+- CCSD, `precision="balanced"`: when the GPU terms of the update do not fit next to the
+  ladder integrals in both precisions, the float32 copy is freed and the ladder runs in
+  float64 (D-081). Before, those terms fell back to PySCF and the mode took about twice as
+  long as `strict` for naphthalene/cc-pVDZ.
+- Hardware discovery closes the `/sys` files it reads (no `ResourceWarning`).
 - CCSD: a step whose route HyperQC chooses runs with one NumPy/SciPy BLAS thread
   (`tuning['ccsd_blas_threads']`, default 1), and the routing thresholds are measured: DF-CCSD
   uses the GPU ladder from about water/cc-pVTZ size (`tuning['ccsd_df_upstream_below_s']`),

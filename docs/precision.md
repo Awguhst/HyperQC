@@ -47,6 +47,12 @@ iterations, up to naphthalene/cc-pVDZ) the energies were within 3.1e-10 Eh of `s
 `mycc.hyperqc_info["ladder"]` reports the counts, the largest measured error and the last
 error-to-change ratio.
 
+The scheme keeps the ladder integrals on the device in both precisions. When the other GPU
+terms of the iteration (`hyperqc_info["terms"]`) do not fit next to both copies and would fit
+next to one, the float32 copy is freed and the ladder runs in float64: those terms are worth
+more than the increments (`DECISIONS.md`, D-081). `hyperqc_info["ladder"]` then reports
+`scheme: "fp64"` and a note; the result is the `strict` one.
+
 On the reference machine this mode did not make CCSD faster: the ladder runs beside CPU terms
 that take longer, so it does not limit the iteration. It also holds more memory. `strict` is
 the better choice for CCSD there (`BENCHMARK_RESULTS.md`).

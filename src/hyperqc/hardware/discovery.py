@@ -212,6 +212,12 @@ def _guard(notes: list[str], label: str, fn: Callable[[], T], default: T) -> T:
         return default
 
 
+def _read_text(path: str) -> str:
+    """The stripped content of a small text file (``OSError`` when unreadable)."""
+    with open(path, encoding="utf-8", errors="replace") as fh:
+        return fh.read().strip()
+
+
 def _to_int(text: Any) -> Optional[int]:
     try:
         return int(str(text).strip())
@@ -297,10 +303,10 @@ def _cpu_linux(cpu: CPUInfo, notes: list[str]) -> None:
         for idx in sorted(os.listdir(base)):
             d = os.path.join(base, idx)
             try:
-                level = int(open(os.path.join(d, "level")).read())
-                ctype = open(os.path.join(d, "type")).read().strip()
-                size = open(os.path.join(d, "size")).read().strip()
-            except OSError:
+                level = int(_read_text(os.path.join(d, "level")))
+                ctype = _read_text(os.path.join(d, "type"))
+                size = _read_text(os.path.join(d, "size"))
+            except (OSError, ValueError):
                 continue
             kb = int(size[:-1]) * (1024 if size.endswith("M") else 1) if size[-1] in "KM" \
                 else int(size) // 1024
@@ -545,7 +551,7 @@ def _storage_kind_linux(device: str, fstype: str) -> Optional[str]:
     rot = f"/sys/block/{disk}/queue/rotational"
     if os.path.exists(rot):
         try:
-            return "HDD" if open(rot).read().strip() == "1" else "SSD"
+            return "HDD" if _read_text(rot) == "1" else "SSD"
         except OSError:
             return None
     return None
