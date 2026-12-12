@@ -42,8 +42,9 @@ that call is recomputed in float64 and becomes the new reference. As the iterati
 the increments shrink, and so does their error: the converged amplitudes are those of the
 float64 calculation to well below the convergence threshold.
 
-Typical: one or two float64 evaluations, the rest float32. In the benchmark cases (10 or 11
-iterations, up to naphthalene/cc-pVDZ) the energies were within 3.1e-10 Eh of `strict`.
+Typical: one or two float64 evaluations, the rest float32. In the benchmark cases that ran
+the scheme (10 iterations, water/cc-pVTZ and benzene/cc-pVDZ) the energies were within
+3.1e-10 Eh of `strict`; naphthalene/cc-pVDZ, which ran it before D-081, was within 1.6e-10 Eh.
 `mycc.hyperqc_info["ladder"]` reports the counts, the largest measured error and the last
 error-to-change ratio.
 

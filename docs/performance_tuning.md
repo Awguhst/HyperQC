@@ -62,10 +62,13 @@ and the GPU runtime is resident memory: about 0.4 GB for CuPy, the CUDA context 
 that had completed one accelerated CCSD held 0.77 GB more than before it. A `max_memory` that
 was just sufficient on the CPU can therefore leave PySCF's part of an accelerated CCSD with
 very small blocks. Measured for conventional CCSD on naphthalene/cc-pVDZ (146 virtual
-orbitals), one run each: at `max_memory` = 3000 MB the blocks fell to 14 virtual orbitals with
-`precision="strict"` (204 s) and to 4 with `"balanced"` (279 s), where PySCF alone took
-226 s; at 4000 MB they stayed large and the same two runs took 174 s and 181 s, against 240 s
-for PySCF (`BENCHMARK_RESULTS.md`; `DECISIONS.md`, D-078).
+orbitals), single runs: at `max_memory` = 3000 MB the blocks of the CPU part fell to 9
+virtual orbitals in the second calculation of a process (159 s; the first had blocks of 27
+and took 108 s), where PySCF alone took 226 s; at 4000 MB they stayed above 130 and the
+calculation took 111 and 119 s, against 240 s for PySCF (`BENCHMARK_RESULTS.md`;
+`DECISIONS.md`, D-078 and D-080). With the `(ov|vv)` terms on the GPU only one loop of the
+CPU part is sized from `max_memory`; when those terms do not fit on the card, PySCF's
+`(ov|vv)` loop needs its share as well.
 
 HyperQC does not raise the limit for you. If the machine has the memory, give an accelerated
 CCSD more `max_memory` than you would give PySCF alone; 1000 MB more was enough in the case
@@ -82,7 +85,7 @@ applied (`limited`).
 - On a GPU whose float64 rate is close to the CPU's (every consumer card), the large gains for
   DF-MP2 come from `precision="balanced"`. It is verified against float64 in every
   calculation; read `docs/precision.md` before relying on it. For CCSD it brought no gain in
-  the benchmarks and holds more memory: leave CCSD at `"strict"`.
+  the benchmarks and holds more VRAM where both precisions fit: leave CCSD at `"strict"`.
 - `device="cuda"` forces the GPU kernels and skips the small-problem routing; useful for
   testing, rarely faster.
 
@@ -105,6 +108,7 @@ applied (`limited`).
 | `ccsd_overlap` | True | evaluate the GPU parts of an iteration concurrently with the CPU terms |
 | `ccsd_terms_gpu` | True | put the `(ov|vv)` terms and one of the two chains of the `(vo|ov)` loop on the GPU (`DECISIONS.md`, D-080); off: PySCF's `update_amps` runs next to the GPU ladder |
 | `ccsd_terms_batch_bytes` | 512 MiB | device memory for the unpacked `(ov|vv)` blocks of one batch of occupied orbitals; smaller values save VRAM and cost a little speed |
+| `ccsd_terms_unverified_pyscf` | False | allow the divided amplitude update with a PySCF release whose `update_amps` differs from the verified one (PySCF 2.15.1); only after `tests/test_ccsd_terms.py` passed with that release (`DECISIONS.md`, D-082) |
 | `ccsd_blas_threads` | 1 | NumPy/SciPy BLAS threads during a CCSD step whose route HyperQC chose (ladder on the GPU, or handed to PySCF as small); measured 1.07 to 3 times faster than with the pools untouched (`DECISIONS.md`, D-079). 0 leaves the pools alone |
 | `ccsd_plan` | "auto" | force the "symmetric" or "blocks" ladder plan |
 | `ccsd_ladder_theta` | 1e-3 | `balanced`: float32 error allowed relative to the change per iteration |

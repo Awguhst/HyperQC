@@ -28,31 +28,46 @@ six suites, none failed.
 | `mp2`: DF-MP2, 5 systems, 11 engines | 55 | `77c48e3` |
 | `scf`: DF-RHF on 5 systems and DF-RKS/B3LYP on 4, 7 engines | 63 | `77c48e3` (39 cases), `85b345f` (24 cases) |
 | `mp2-memory`: DF-MP2 under VRAM and RAM limits | 5 | `85b345f` |
-| `cc`: CCSD and DF-CCSD, 3 systems | 35 | `85b345f` (21 cases), `f3bcb3d` (10 cases), `1bd908e` (4 cases) |
-| `cc-small`: CCSD and DF-CCSD, 2 more small systems | 12 | `1bd908e` |
-| `cc-memory`: CCSD at a larger `max_memory` | 4 | `85b345f` (1 case), `f3bcb3d` (3 cases) |
+| `cc`: CCSD and DF-CCSD, 3 systems | 35 | `85b345f` (21 cases), `1bd908e` (2 cases), `0fb3bf3` (10 cases), `6122bd6` (2 cases) |
+| `cc-small`: CCSD and DF-CCSD, 2 more small systems | 12 | `1bd908e` (8 cases), `0fb3bf3` (4 cases) |
+| `cc-memory`: CCSD at a larger `max_memory` | 4 | `85b345f` (1 case), `f3bcb3d` (1 case), `0fb3bf3` (1 case), `6122bd6` (1 case) |
 
 The only code change between `77c48e3` and `85b345f` is in the SCF adapter: a small job that
 stays on PySCF no longer imports GPU4PySCF first. The three cases it affects (`hyperqc-auto`
 on the two smallest systems) were measured again after the change.
 
-The CCSD adapter changed twice during the round, because of what the round showed. In the
-first pass of the `cc` suite (at `85b345f`) HyperQC took 1.85 s for the smallest case, where
-tuned PySCF took 0.53 s, and 4.10 s against 2.98 s for the smallest density-fitted case.
-NumPy's and SciPy's thread pools were competing with PySCF's threads during the step
-(`DECISIONS.md`, D-079). `f3bcb3d` runs a CCSD step whose route HyperQC chose with one BLAS
-thread and sets the routing thresholds from measured savings. `1bd908e` lifts that limit when
-`max_memory` squeezes PySCF's blocks, after the first version had made that case slower
-(286 s where the first pass had 188 s). What the tables show:
+The CCSD adapter changed four times during the round, each time because of what the round
+had just shown, and the HyperQC cases concerned were measured again after each change:
 
-- **HyperQC rows** were all measured again after the change they depend on: ten cases of
-  `cc` and two of `cc-memory` at `f3bcb3d`, the two naphthalene cases at 3000 MB at `1bd908e`.
-  `1bd908e` only acts when the blocks are squeezed, and the records of the other twelve
-  cases show that theirs were not.
-- **PySCF and GPU4PySCF rows** run no HyperQC code and are from the first pass, except the
-  three tuned-PySCF cases for naphthalene, which were added to the suites during the round.
-- The superseded HyperQC records are kept in `reports/raw/_cc_before_D079/`, outside the
+1. In the first pass of the `cc` suite (at `85b345f`) HyperQC took 1.85 s for the smallest
+   case, where tuned PySCF took 0.53 s, and 4.10 s against 2.98 s for the smallest
+   density-fitted case. NumPy's and SciPy's thread pools were competing with PySCF's threads
+   during the step (`DECISIONS.md`, D-079). `f3bcb3d` runs a CCSD step whose route HyperQC
+   chose with one BLAS thread and sets the routing thresholds from measured savings.
+   `1bd908e` lifts that limit when `max_memory` squeezes PySCF's blocks, after the first
+   version had made that case slower (286 s where the first pass had 188 s).
+2. The second pass had only the ladder on the GPU. Conventional CCSD was 0.89 to 1.78 times as
+   fast as the best PySCF configuration and DF-CCSD 1.75 to 7.0 times, and the GPU worked for
+   18 s of a 204 s naphthalene calculation. `0fb3bf3` divides the amplitude update by term
+   between the two devices (D-080).
+3. The third pass showed `precision="balanced"` taking 1.6 to 2.1 times as long as float64
+   for naphthalene: the GPU terms of the new division did not fit in VRAM next to ladder
+   integrals in two precisions. `6122bd6` gives those terms the memory first (D-081).
+
+What the tables show:
+
+- **HyperQC rows**: the 18 CCSD cases were measured at `0fb3bf3`, and the three naphthalene
+  cases with `precision="balanced"` again at `6122bd6`. That commit only acts when the GPU
+  terms do not fit next to both ladder precisions. The records of the other four `balanced`
+  cases show that it would not have acted: one was handed to PySCF and three ran those terms
+  on the GPU beside both precisions.
+- **PySCF and GPU4PySCF rows** run no HyperQC code. They are from the first pass, except the
+  three tuned-PySCF cases for naphthalene and the `cc-small` suite, which were added during
+  the round. The HyperQC rows were therefore measured up to twelve hours after the baselines
+  they are compared with, on the same machine; the speed probes of every case are in the
   reports.
+- The superseded HyperQC records are kept in `reports/raw/_cc_before_D079/`,
+  `_cc_before_D080/` and `_cc_before_D081/`, outside the reports.
 
 ## Summary
 
@@ -62,14 +77,17 @@ thread and sets the routing thresholds from measured savings. `1bd908e` lifts th
 - **DF-MP2 in verified float32:** 1.43 to 2.48 times faster than GPU4PySCF's float32 mode
   (1.75) and 1.41 to 5.02 times faster than the best PySCF configuration (3.25), with
   deviations of at most 5e-8 Eh.
-- **DF-CCSD in float64:** 1.75 to 7.0 times faster than the best PySCF configuration on five
-  systems (geometric mean 3.6), with identical energies. GPU4PySCF has no DF-CCSD.
-- **Conventional CCSD in float64:** 0.89 to 1.78 times the speed of the best PySCF
-  configuration on five systems (geometric mean 1.23); the smallest system is the one below
-  1. GPU4PySCF's CCSD is slower than PySCF on this machine in all three systems measured
-  (0.03 to 0.77 times), so being 1.4 to 28 times faster than GPU4PySCF means little here.
-- **Float32 increments bring no gain for CCSD**, and at a tight `max_memory` the mode is
-  slower than PySCF (279 s against 226 s for naphthalene at 3000 MB).
+- **DF-CCSD in float64:** 3.8 to 14.9 times faster than the best PySCF configuration on five
+  systems (geometric mean 7.3), with identical total energies. GPU4PySCF has no DF-CCSD.
+- **Conventional CCSD in float64:** 2.3 to 2.6 times faster than the best PySCF configuration
+  on the three mid-size systems; 1.4 times on the largest at `max_memory` = 3000 MB, where
+  the memory limit slows the CPU part down (2.0 times at 4000 MB); 0.83 times on the
+  smallest, which HyperQC leaves to PySCF. Geometric mean over the five: 1.73. GPU4PySCF's
+  CCSD is slower than PySCF on this machine in all three systems measured (0.03 to 0.77
+  times), so being 1.8 to 26 times faster than GPU4PySCF means little here.
+- **Float32 increments bring no gain for CCSD.** Where they run, `balanced` is within scatter
+  of float64; for the largest system the mode runs the ladder in float64, because the VRAM
+  is worth more to the other GPU terms.
 - **DF-RHF and DF-RKS:** no gain over GPU4PySCF. HyperQC delegates SCF to GPU4PySCF above 200
   basis functions (60 for DFT) and is then as fast as GPU4PySCF (0.95 to 1.01 times for RHF,
   0.86 to 1.00 for RKS); below that it runs PySCF with one BLAS thread and is as fast as the
@@ -113,7 +131,7 @@ thread and sets the routing thresholds from measured savings. `1bd908e` lifts th
   discarded), was unplugged for five and a half hours during the next (one case discarded,
   the runner waited), slept for six and a half hours during this round (one case discarded
   and repeated; the runner then waited for mains power before it went on), and ran on battery
-  for 80 minutes during the CCSD re-measurement (one case discarded and repeated).
+  for 80 minutes during the first CCSD re-measurement (one case discarded and repeated).
 - The full protocol and the commands are in [`docs/benchmarking.md`](docs/benchmarking.md).
 
 ## DF-MP2
@@ -236,25 +254,27 @@ runs per case. Times in seconds (warm median). Source:
 
 Frozen-core closed-shell CCSD on a converged RHF reference, to PySCF's default convergence.
 The whole coupled-cluster step is timed: integral transformation and iterations. Three warm
-runs per case, one for naphthalene. Times in seconds (warm median). HyperQC evaluates the
-particle-particle ladder on the GPU while PySCF evaluates the other terms of the same
-iteration on the CPU. Sources: [`reports/benchmarks/cc.md`](reports/benchmarks/cc.md) and,
-for water/cc-pVQZ and butane, [`reports/benchmarks/cc-small.md`](reports/benchmarks/cc-small.md).
+runs per case, one for naphthalene. Times in seconds (warm median). In every iteration
+HyperQC evaluates the particle-particle ladder, the `(ov|vv)` terms and one of the two
+`(vo|ov)` chains on the GPU while the CPU evaluates the rest of the same amplitude update
+(`DECISIONS.md`, D-080); the integral transformation is PySCF's. Sources:
+[`reports/benchmarks/cc.md`](reports/benchmarks/cc.md) and, for water/cc-pVQZ and butane,
+[`reports/benchmarks/cc-small.md`](reports/benchmarks/cc-small.md).
 
-| System | Occupied / virtual orbitals | PySCF as installed | PySCF, AVX2 kernels | PySCF tuned | GPU4PySCF (faster configuration) | HyperQC float64 | HyperQC float32 increments | HyperQC float64 against best PySCF |
+| System | Occupied / virtual orbitals | PySCF as installed | PySCF, AVX2 kernels | PySCF tuned | GPU4PySCF (faster configuration) | HyperQC float64 | HyperQC `balanced` | HyperQC float64 against best PySCF |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
 | **conventional integrals** | | | | | | | | |
-| water / cc-pVTZ | 4 / 53 | 1.80 | 1.86 | 0.53 | 16.4 | 0.60 ¹ | 0.83 ¹ | 0.89x |
-| water / cc-pVQZ | 4 / 110 | – | 9.00 | 6.95 | – | 3.90 | – | 1.78x |
-| butane / cc-pVDZ | 13 / 89 | – | 12.9 | 12.0 | – | 9.31 | – | 1.29x |
-| benzene / cc-pVDZ | 15 / 93 | 25.5 | 20.4 | 18.5 | 51.5 | 15.2 | 15.0 | 1.22x |
-| naphthalene / cc-pVDZ | 24 / 146 | – | 226 | 253 | 292 | 204 ² | 279 ² | 1.11x |
+| water / cc-pVTZ | 4 / 53 | 1.80 | 1.86 | 0.53 | 16.4 | 0.64 ¹ | 0.70 ¹ | 0.83x |
+| water / cc-pVQZ | 4 / 110 | – | 9.00 | 6.95 | – | 3.07 | – | 2.27x |
+| butane / cc-pVDZ | 13 / 89 | – | 12.9 | 12.0 | – | 5.32 | – | 2.26x |
+| benzene / cc-pVDZ | 15 / 93 | 25.5 | 20.4 | 18.5 | 51.5 | 7.23 | 7.28 | 2.56x |
+| naphthalene / cc-pVDZ | 24 / 146 | – | 226 | 253 | 292 | 159 ² | 134 ² ³ | 1.42x |
 | **density-fitted** | | | | | | | | |
-| water / cc-pVTZ | 4 / 53 | 4.47 | 4.40 | 2.98 | – | 0.77 | 0.65 | 3.86x |
-| water / cc-pVQZ | 4 / 110 | – | 16.0 | 15.0 | – | 2.62 | – | 5.74x |
-| butane / cc-pVDZ | 13 / 89 | – | 65.1 | 63.7 | – | 9.07 | – | 7.02x |
-| benzene / cc-pVDZ | 15 / 93 | 37.2 | 32.5 | 37.1 | – | 14.2 | 14.5 | 2.29x |
-| naphthalene / cc-pVDZ | 24 / 146 | 313 | 232 | 267 | – | 133 | 130 | 1.75x |
+| water / cc-pVTZ | 4 / 53 | 4.47 | 4.40 | 2.98 | – | 0.48 | 0.54 | 6.23x |
+| water / cc-pVQZ | 4 / 110 | – | 16.0 | 15.0 | – | 1.37 | – | 10.99x |
+| butane / cc-pVDZ | 13 / 89 | – | 65.1 | 63.7 | – | 4.26 | – | 14.94x |
+| benzene / cc-pVDZ | 15 / 93 | 37.2 | 32.5 | 37.1 | – | 6.20 | 6.23 | 5.25x |
+| naphthalene / cc-pVDZ | 24 / 146 | 313 | 232 | 267 | – | 61.7 | 64.9 ³ | 3.76x |
 
 – : not measured. GPU4PySCF has no density-fitted CCSD, and the `cc-small` suite ran PySCF in
 two configurations and HyperQC in float64 only.
@@ -263,91 +283,125 @@ two configurations and HyperQC in float64 only.
 BLAS thread, which is also what "PySCF tuned" is. The precision mode is not consulted for a
 job that stays on PySCF, so the difference between the two columns is run-to-run scatter.
 
-² `max_memory` squeezed PySCF's blocks in these two runs; see "Conventional CCSD and
-`max_memory`" below.
+² `max_memory` limited the blocks of the CPU part in these runs (to 9 and 19 of the 146
+virtual orbitals); see "Conventional CCSD and `max_memory`" below.
+
+³ `balanced` ran the ladder in float64 here: the float32 copy of the ladder integrals would
+have taken the VRAM of the other GPU terms (D-081). Both columns are then the same
+calculation, and their difference is run-to-run scatter of single runs.
 
 | Ratio of warm medians: geometric mean (range) | Conventional | Density-fitted |
 |---|---:|---:|
-| HyperQC float64 against best PySCF, 5 systems | 1.23x (0.89x to 1.78x) | 3.62x (1.75x to 7.02x) |
-| HyperQC float64 against PySCF as installed, 2 and 3 systems | 2.25x (1.68x to 3.02x) | 3.30x (2.36x to 5.78x) |
-| HyperQC float32 increments against HyperQC float64, 3 systems | 0.81x (0.72x to 1.01x) | 1.06x (0.98x to 1.19x) |
-| HyperQC float64 against best GPU4PySCF, 3 systems | 5.11x (1.43x to 27.6x) | no GPU4PySCF method |
+| HyperQC float64 against best PySCF, 5 systems | 1.73x (0.83x to 2.56x) | 7.26x (3.76x to 14.94x) |
+| HyperQC float64 against PySCF as installed, 2 and 3 systems | 3.15x (2.82x to 3.52x) | 6.58x (5.07x to 9.33x) |
+| HyperQC `balanced` against HyperQC float64, 3 systems | 1.02x (0.91x to 1.19x) | 0.94x (0.89x to 0.99x) |
+| HyperQC float64 against best GPU4PySCF, 3 systems | 6.95x (1.83x to 25.7x) | no GPU4PySCF method |
 | Best GPU4PySCF against best PySCF, 3 systems | 0.21x (0.03x to 0.77x) | |
 
 ![DF-CCSD warm wall time per engine](reports/benchmarks/cc_df-ccsd_times.png)
 
 ![CCSD warm wall time per engine](reports/benchmarks/cc_ccsd_times.png)
 
-- **The gain is in density-fitted CCSD.** With HyperQC the density-fitted and the
-  conventional step take about the same time (butane 9.1 and 9.3 s, benzene 14.2 and 15.2 s),
-  because the same PySCF code evaluates everything but the ladder. PySCF's own density-fitted
-  ladder is the expensive part: its whole step takes 64 s for butane against 12 s with
-  conventional integrals, and 32.5 s against 18.5 s for benzene. Why PySCF's ladder costs so
-  much more for butane than for benzene, a molecule of the same size, was not investigated.
-- **Conventional CCSD gains little**: 1.1 to 1.8 times on four systems. PySCF's conventional
-  ladder is already efficient, and the terms that stay on the CPU dominate: in the
-  naphthalene run the GPU spent 17.9 s on the eleven ladder evaluations of a 204 s
-  calculation.
-- **The smallest case is not faster with HyperQC** (0.60 s against 0.53 s; the three runs
-  span 0.56 to 0.85 s and 0.51 to 0.69 s). HyperQC hands it to PySCF and only sets the BLAS
+- **Both kinds of integrals gain, density-fitted CCSD more.** With HyperQC the
+  density-fitted step is the shorter one (water/cc-pVQZ 1.4 s against 3.1 s conventional,
+  butane 4.3 against 5.3 s, benzene 6.2 against 7.2 s): the iterations are the same work,
+  and the integral transformation is cheaper. With PySCF it is the longer one (64 s for
+  butane against 12 s with conventional integrals, 32.5 s against 18.5 s for benzene),
+  because its density-fitted ladder is expensive. Why that ladder costs so much more for
+  butane than for benzene, a molecule of the same size, was not investigated.
+- **What limits it now.** In the density-fitted naphthalene run (61.7 s, eleven iterations)
+  the GPU worked for 13.6 s on the ladder and 28.2 s on its other terms. The CPU part of an
+  iteration takes a little longer than the GPU's (4.3 to 4.4 s against 3.7 s in the
+  measurements of D-080), so neither device waits long for the other. With conventional
+  integrals the integral transformation, which HyperQC leaves to PySCF, is about half of the
+  step at that size (D-080: 53 to 57 s).
+- **The smallest case is not faster with HyperQC** (0.64 s against 0.53 s; the three runs
+  span 0.62 to 0.82 s and 0.51 to 0.69 s). HyperQC hands it to PySCF and only sets the BLAS
   threads.
 - **The thread configuration decides the small cases.** PySCF takes 1.8 s for the
   conventional CCSD of water/cc-pVTZ as installed and 0.53 s with `OPENBLAS_NUM_THREADS=1`.
   For the large cases the same setting is slower (naphthalene: 253 s against 226 s, and
   267 s against 232 s density-fitted). HyperQC uses one BLAS thread for a CCSD step whose
-  route it chose and gives the threads back when PySCF's blocks become small (`DECISIONS.md`,
-  D-079).
-- **Float32 increments do not pay for CCSD on this machine.** The `balanced` mode is within
-  scatter of float64 where memory is not tight (0.98 to 1.19 times for density-fitted CCSD,
-  1.01 for conventional benzene). The ladder already runs beside CPU terms that take longer,
-  so a faster ladder does not shorten the iteration.
+  route it chose and gives the threads back when the blocks of the CPU part become small
+  (`DECISIONS.md`, D-079).
+- **Float32 increments do not pay for CCSD on this machine.** Where the scheme ran, the
+  `balanced` mode is within scatter of float64 (0.54 s against 0.48 s for density-fitted
+  water/cc-pVTZ, 7.28 against 7.23 s and 6.23 against 6.20 s for benzene): a faster ladder
+  does not shorten an iteration whose CPU part takes longer. For naphthalene the scheme no
+  longer runs. It keeps the ladder integrals on the GPU in both precisions, and at that size
+  the other GPU terms do not fit next to both. In the pass before `6122bd6` the mode kept
+  the increments and lost those terms, and took 131 s density-fitted and 310 s conventional;
+  now it gives up the increments and takes 64.9 s and 134 s (D-081).
 - **GPU4PySCF's CCSD is slower than PySCF on this machine** in all three cases (16.4 s
   against 0.53 s, 51.5 against 18.5, 292 against 226): it runs every term in float64 on a GPU
-  whose float64 rate is 1.5 times that of the CPU. HyperQC is 1.4 to 28 times faster than
+  whose float64 rate is 1.5 times that of the CPU. HyperQC is 1.8 to 26 times faster than
   it, but the comparison that matters here is the one with PySCF.
-- **Accuracy.** HyperQC's float64 total energies are identical to PySCF's in all ten cases.
-  With float32 increments the deviation is at most 3.1e-10 Eh. GPU4PySCF agrees to 6e-13 Eh
-  for water and benzene; for naphthalene its energy is 1.5e-4 Eh below PySCF's after the same
-  eleven iterations, in both configurations. The cause was not investigated.
+- **Accuracy.** HyperQC's float64 total energies are equal to PySCF's in all ten cases (the
+  stored values do not differ), and the correlation energies agree to 3e-14 Eh; PySCF's own
+  configurations differ from each other by up to 1.4e-14 Eh. With float32 increments the
+  deviation is at most 3.1e-10 Eh. GPU4PySCF agrees to 6e-13 Eh for water and benzene; for
+  naphthalene its energy is 1.5e-4 Eh below PySCF's after the same eleven iterations, in
+  both configurations. The cause was not investigated.
 - **First call of a process.** The cold run of HyperQC is faster than the cold run of the
-  best PySCF configuration in every density-fitted case (water/cc-pVTZ 2.73 s against
-  2.84 s, butane 10.4 against 61.3, naphthalene 139 against 232). For conventional
-  water/cc-pVTZ it is slower (1.27 s against 0.60 s).
-- **Memory.** HyperQC's process holds 0.3 to 0.5 GiB more resident memory than PySCF's
-  (benzene 1.45 against 1.06 GiB, naphthalene 3.51 against 3.09 GiB) and 1.4 to 3.5 GiB of
-  VRAM (whole device).
-- **Scatter.** The CPU probe was more than 15 % below its median around four of the 35 `cc`
-  cases: benzene conventional with HyperQC float64, benzene density-fitted with tuned PySCF,
-  naphthalene conventional with float32 increments, naphthalene density-fitted with PySCF as
-  installed.
-- **These systems are not an independent test of the routing rule.** The size below which a
-  CCSD stays on PySCF and the BLAS-thread rule were set on a series of seven small molecules
-  (D-079) that contains water/cc-pVTZ, water/cc-pVQZ and benzene/cc-pVDZ. Butane and
-  naphthalene were not in it.
+  best PySCF configuration in nine of the ten cases (density-fitted water/cc-pVTZ 2.27 s
+  against 2.84 s, conventional butane 7.3 against 12.2, density-fitted naphthalene 64
+  against 232). For conventional water/cc-pVTZ it is slower (1.44 s against 0.60 s).
+- **Memory.** HyperQC's process holds 0.2 to 0.5 GiB more resident memory than PySCF's in
+  eight cases (benzene conventional 1.31 against 1.06 GiB, naphthalene conventional 3.60
+  against 3.09 GiB), the same in the case it hands to PySCF, and 0.3 GiB less for
+  density-fitted naphthalene (2.38 against 2.67 GiB). The device peaked at 1.3 to 4.3 GiB of
+  VRAM in the float64 runs, of which the desktop session holds 0.8 to 1.3 GiB.
+- **The largest system is close to what fits on this card.** The integrals and work arrays
+  of the GPU terms take 1.2 GiB for naphthalene/cc-pVDZ next to 1.7 GiB of ladder
+  integrals. By the sizes the planner uses, 26 occupied and 150 virtual orbitals still fit
+  in the 4.07 GiB budget and 28 and 155 do not (computed, not run). Beyond that only the
+  ladder is on the GPU, which is the division of the second pass.
+- **Scatter.** The CPU probe was more than 15 % below its median around two of the 35 `cc`
+  cases (benzene density-fitted with tuned PySCF, naphthalene conventional with `balanced`)
+  and around one of the four `cc-memory` cases (`balanced`); the reports mark them.
+- **These systems are not an independent test.** The size below which a CCSD stays on PySCF
+  and the BLAS-thread rule were set on a series of seven small molecules (D-079) that
+  contains water/cc-pVTZ, water/cc-pVQZ and benzene/cc-pVDZ. The division of D-080 was
+  developed with timings of benzene, butane, water/cc-pVQZ and naphthalene, which are the
+  benchmark systems. It has no size threshold and one constant (512 MiB for a batch of
+  unpacked integrals), which was not tuned, but no system outside that set has been
+  measured with it.
 
 ### Conventional CCSD and `max_memory`
 
 PySCF sizes the blocks of its amplitude equations from `max_memory` minus the resident memory
-of the process. The GPU runtime adds resident memory, so at a tight limit PySCF's blocks
-become smaller with HyperQC than without, and its terms slower. naphthalene/cc-pVDZ is the
-case where this happens with the 3000 MB of the suites; the `cc-memory` suite repeats it at
-4000 MB. One warm run each, seconds. Source:
+of the process, and the CPU part of HyperQC's update keeps that rule. The GPU runtime adds
+resident memory, so at a tight limit the blocks are smaller with HyperQC than in PySCF alone,
+and the CPU part is slower. naphthalene/cc-pVDZ is the case where this happens with the
+3000 MB of the suites; the `cc-memory` suite repeats it at 4000 MB. One cold and one warm run
+per case; the table has the warm run, in seconds. Source:
 [`reports/benchmarks/cc-memory.md`](reports/benchmarks/cc-memory.md).
 
-| `max_memory` | PySCF, AVX2 kernels | PySCF tuned | HyperQC float64 | HyperQC float32 increments |
+| `max_memory` | PySCF, AVX2 kernels | PySCF tuned | HyperQC float64 | HyperQC `balanced` ¹ |
 |---|---:|---:|---:|---:|
-| 3000 MB | 226 | 253 | 204 ¹ | 279 ² |
-| 4000 MB | 246 | 240 | 174 | 181 |
+| 3000 MB | 226 | 253 | 159 ² | 134 ³ |
+| 4000 MB | 246 | 240 | 119 | 111 |
 
-¹ PySCF's blocks fell to 14 of the 146 virtual orbitals.
+¹ The same calculation as the float64 column at this size (D-081).
 
-² Blocks at PySCF's minimum of 4 in both runs of the process. The cold run took 232 s, and
-the CPU probe was more than 15 % below its median around this case.
+² Blocks of 9 of the 146 virtual orbitals. The cold run of the same process took 108 s with
+blocks of 27.
 
-- At 4000 MB the blocks keep their size and HyperQC is 1.38 times (float64) and 1.32 times
-  (float32 increments) faster than the best PySCF configuration.
-- At 3000 MB the gain is 1.11 times in float64, and the float32 mode, which holds more
-  memory, is slower than PySCF.
+³ Blocks of 19 of the 146 virtual orbitals; the cold run took 138 s with blocks of 22. The
+CPU probe was more than 15 % below its median around both cases of this column.
+
+- At 4000 MB the blocks keep their size (135 or more of the 146 virtual orbitals) and
+  HyperQC is 2.0 to 2.2 times faster than the best PySCF configuration (119 s and 111 s
+  against 240 s).
+- At 3000 MB the two columns are four runs of the same calculation in two processes: 108 s
+  (cold) and 159 s (warm), 138 s (cold) and 134 s (warm). Against PySCF's 226 s that is 1.4
+  to 2.1 times faster, depending on how much headroom the run found: 100 to 280 MB, which
+  gave blocks of 9 to 27 virtual orbitals. D-080 saw the same spread in five more processes.
+  A second calculation in a process can find less headroom than the first, because the
+  allocator keeps memory of the first one.
+- With the `(ov|vv)` terms on the GPU only one loop of the CPU part is sized from
+  `max_memory`. In the second pass, when PySCF evaluated those terms as well, the same case
+  took 204 s.
 - HyperQC does not raise `max_memory`. It emits a `HyperQCPerformanceWarning` when the blocks
   fall below an eighth of the virtual orbitals and records block size and headroom in
   `hyperqc_info["memory"]` (D-078).
@@ -377,9 +431,9 @@ only.
 
 | Target | Measured so far |
 |---|---|
-| At least 1.2 times faster than GPU4PySCF on selected workloads | Met for DF-MP2: 1.42 to 2.80 times in float64 and 1.43 to 2.48 times in float32 on five systems, against GPU4PySCF with cuTENSOR loaded. Met in the letter for conventional CCSD (1.43 to 27.6 times on three systems), where GPU4PySCF is itself slower than PySCF on this machine. Not met for Hartree-Fock and DFT, where HyperQC delegates to GPU4PySCF |
-| Larger gains from hybrid execution and mixed precision | DF-MP2: hybrid float64 execution 1.59 to 2.30 times over HyperQC's own CPU-only mode; verified float32 3.25 times over best PySCF (geometric mean). CCSD: float32 increments give no gain. Tiling DF-MP2 into a quarter GiB of VRAM costs 1.19 times the unlimited time |
-| Faster than multithreaded PySCF | Against the best of three PySCF configurations. DF-MP2: 1.20 to 2.17 times. DF-CCSD: 1.75 to 7.0 times. Conventional CCSD: 1.1 to 1.8 times on four systems, 0.89 on the smallest. DF-RKS: 2.3 to 2.5 times from 120 basis functions on, and DF-RHF 1.6 to 1.7 times on the two larger systems, both through GPU4PySCF |
+| At least 1.2 times faster than GPU4PySCF on selected workloads | Met for DF-MP2: 1.42 to 2.80 times in float64 and 1.43 to 2.48 times in float32 on five systems, against GPU4PySCF with cuTENSOR loaded. Met in the letter for conventional CCSD (1.83 to 25.7 times on three systems), where GPU4PySCF is itself slower than PySCF on this machine. Not met for Hartree-Fock and DFT, where HyperQC delegates to GPU4PySCF |
+| Larger gains from hybrid execution and mixed precision | DF-MP2: hybrid float64 execution 1.59 to 2.30 times over HyperQC's own CPU-only mode; verified float32 3.25 times over best PySCF (geometric mean). CCSD: the gain comes from dividing each iteration between the two devices by term; float32 increments add nothing. Tiling DF-MP2 into a quarter GiB of VRAM costs 1.19 times the unlimited time |
+| Faster than multithreaded PySCF | Against the best of three PySCF configurations. DF-MP2: 1.20 to 2.17 times. DF-CCSD: 3.8 to 14.9 times. Conventional CCSD: 1.4 to 2.6 times on four systems, 0.83 on the smallest. DF-RKS: 2.3 to 2.5 times from 120 basis functions on, and DF-RHF 1.6 to 1.7 times on the two larger systems, both through GPU4PySCF |
 | No silent loss of accuracy | Float64 is the default and reproduces PySCF; the float32 modes report a measured error with every result |
 
 ## Caveats
@@ -388,14 +442,16 @@ only.
   would change most of the ratios.
 - **Small sets of small systems**: five for DF-MP2, five for DF-RHF, four for DF-RKS, five
   for CCSD; 58 to 590 basis functions, the largest CCSD has 180. The machine's memory limits
-  the size.
+  the size, and the largest CCSD system is close to the largest for which HyperQC's full
+  division fits on the card.
 - **Three or two warm repetitions, one for naphthalene CCSD.** The reports give minimum and
   maximum; differences of a few percent between engines are not significant, and for the
   single runs not even differences of 10 %.
 - **The CCSD suites were not measured at one commit**, and HyperQC's CCSD rows were measured
-  after two fixes that the first pass of the same suite prompted ("The measurement round"
-  above). The constants of those fixes were set on molecules that are partly the same as
-  the benchmark systems.
+  after four changes that earlier passes of the same suites prompted ("The measurement
+  round" above). The constants of the first two were set on molecules that are partly the
+  same as the benchmark systems, and the third was developed on timings of the benchmark
+  systems themselves.
 - **Warm medians.** They describe repeated calculations in one process. The first call costs
   about 2 s more, as shown above.
 - **GPU4PySCF's float32 DF-MP2 and HyperQC's `balanced` mode are different things**: the

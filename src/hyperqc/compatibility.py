@@ -100,12 +100,15 @@ _ENTRIES: list[dict[str, Any]] = [
               "(vo|ov) loop run on the GPU (hyperqc.kernels.ccsd, ccsd_terms) while the CPU "
               "evaluates the other terms of the same iteration in PySCF's formulation. balanced: "
               "float32 increments from a float64 reference with sampled float64 verification, "
-              "for the ladder only. The ladder integrals must fit in VRAM (symmetric plan: about "
-              "215 virtuals in float32 / 180 in float64 on a 6 GB card; block plan beyond that "
-              "for DF); otherwise PySCF runs with a warning. When only the integrals of the "
-              "other GPU terms do not fit next to them, PySCF's update_amps runs beside the GPU "
-              "ladder, also with a warning. AO-direct and out-of-core-only cases fall back. "
-              "device='cpu' is PySCF's implementation."},
+              "for the ladder only, and float64 where the other GPU terms need the VRAM of the "
+              "float32 integrals. The ladder integrals must fit in VRAM (symmetric plan: about "
+              "150 to 160 virtuals in float64 / 185 to 190 in float32 on a 6 GB card; block plan "
+              "beyond that for DF); otherwise PySCF runs with a warning. When the integrals of "
+              "the other GPU terms do not fit next to them (beyond about 26 occupied / 150 "
+              "virtual orbitals on that card), or the installed PySCF's update_amps is not the "
+              "one the division was verified against (PySCF 2.15.1), PySCF's update_amps runs "
+              "beside the GPU ladder, also with a warning. AO-direct and out-of-core-only cases "
+              "fall back. device='cpu' is PySCF's implementation."},
     {"id": "ccsd-t", "family": "Coupled cluster", "method": "(T) correction, CCSD density matrices",
      "classes": [], "status": "cpu_fallback", "devices": ["cpu"], "precision": ["strict"],
      "notes": "PySCF's CPU code, called through the HyperQC CCSD object; results validated "

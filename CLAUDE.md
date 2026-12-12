@@ -79,9 +79,15 @@ python benchmarks/report.py reports/raw/cc --out reports/benchmarks --name cc
 - Editing repository files with Windows Python: open them with `encoding="utf-8", newline=""`.
   Text mode turns LF into CRLF, and the default code page cannot encode some characters the
   reports contain.
-- For CCSD, `precision="balanced"` gives no speed-up on this machine and holds more memory;
-  the gain of an accelerated CCSD depends on `max_memory` (D-078, D-079).
+- For CCSD, `precision="balanced"` gives no speed-up on this machine and holds more VRAM;
+  where the other GPU terms need that VRAM it runs the ladder in float64 (D-081). The gain of
+  an accelerated CCSD depends on `max_memory` (D-078, D-079).
+- naphthalene/cc-pVDZ (24 occupied, 146 virtual orbitals) is close to the largest system
+  whose CCSD terms fit on the 6 GB card next to the ladder (D-080). Larger systems get the
+  ladder-only division; do not extrapolate the CCSD benchmark ratios to them.
 - `adapters/cc_cpu.py` is adapted from `pyscf.cc.ccsd.update_amps` and is only used while the
-  PySCF class still takes its `update_amps` from there. After a PySCF upgrade run
-  `tests/test_ccsd_terms.py`: it compares the split update term by term with the installed
-  PySCF on random amplitudes (D-080).
+  PySCF class still takes its `update_amps` from there and the source of that function and of
+  `_add_ovvv_` has a digest listed in `adapters/cc.py` (`VERIFIED_UPDATE_AMPS`; PySCF 2.15.1).
+  After a PySCF upgrade run `tests/test_ccsd_terms.py`: it compares the split update term by
+  term with the installed PySCF on random amplitudes, and one test fails with the new digest
+  until it is added to that table (D-080, D-082).

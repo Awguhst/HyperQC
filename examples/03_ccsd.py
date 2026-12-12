@@ -1,5 +1,5 @@
-"""Closed-shell DF-CCSD(T): the particle-particle ladder runs on the GPU while PySCF evaluates
-the other terms on the CPU.
+"""Closed-shell DF-CCSD(T): the particle-particle ladder, the (ov|vv) terms and one of the two
+(vo|ov) chains of an iteration run on the GPU while the CPU evaluates the rest of it.
 
     python examples/03_ccsd.py
 
@@ -37,6 +37,11 @@ for precision in ("strict", "balanced"):
         print(f"   ladder: {ladder['calls']} calls, {ladder['fp64_device']} float64 on the GPU, "
               f"{ladder['fp32']} float32, {ladder['references']} float64 references, "
               f"{ladder['seconds']:.1f} s on the GPU worker")
+    terms = info.get("terms")
+    if terms and terms["device"] == "cuda":
+        print(f"   other GPU terms: {terms['calls']} calls, {terms['seconds']:.1f} s on the GPU worker")
+    elif terms:
+        print(f"   other terms: PySCF's update_amps ({terms['reason']})")
 
 # (T) is PySCF's implementation, on the HyperQC amplitudes.
 t0 = time.perf_counter()

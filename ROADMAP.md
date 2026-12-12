@@ -20,10 +20,15 @@ benchmarked on the reference machine; anything less is listed as partial with wh
 
 1. **CCSD: what is left of an iteration.** The `ovvv` terms and one `voov` chain are on the
    GPU (D-080: one DF-CCSD iteration of naphthalene/cc-pVDZ went from about 11 s to about
-   4.8 s). The CPU share (4.3 s) now limits large systems, the integral transformation is
-   about half of a conventional CCSD step, and systems whose `(ov|vv)` integrals do not fit
-   in VRAM next to the ladder keep the old division. Candidates: the small terms of the CPU
-   share on the device, a blocked device plan, the integral transformation.
+   4.8 s; in the benchmarks DF-CCSD is 3.8 to 14.9 times faster than the best PySCF
+   configuration on five systems and conventional CCSD 1.4 to 2.6 times on the four that are
+   not left to PySCF). The CPU share
+   (4.3 s) now limits large systems, the integral transformation is about half of a
+   conventional CCSD step, and systems whose `(ov|vv)` integrals do not fit in VRAM next to
+   the ladder keep the old division: on the 6 GB card everything beyond about 26 occupied
+   and 150 virtual orbitals. Candidates, in this order: a blocked device plan (it decides
+   whether larger systems gain at all), the small terms of the CPU share on the device, the
+   integral transformation. Also: verify the division against other PySCF releases (D-082).
 2. **Start-up cost.** A job that is routed to PySCF costs about 0.8 s more than PySCF alone in
    a fresh process; caching the hardware profile between processes should remove most of
    that. The first accelerated call costs about 2 s more than a warm one (CUDA context,

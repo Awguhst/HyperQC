@@ -12,15 +12,15 @@ mol = gto.M(atom="O 0 0 0.117; H 0 0.757 -0.470; H 0 -0.757 -0.470", basis="cc-p
 mf = hyperqc.accelerate(scf.RHF(mol).density_fit()).run()   # GPU4PySCF or PySCF, whichever is faster here
 pt = hyperqc.accelerate(dfmp2.DFMP2(mf, frozen=1), precision="balanced")   # verified float32 where it pays
 pt.kernel(with_t2=False)
-mycc = hyperqc.accelerate(cc.CCSD(mf, frozen=1))            # ladder on the GPU, the other terms on the CPU
+mycc = hyperqc.accelerate(cc.CCSD(mf, frozen=1))            # each iteration divided between GPU and CPU
 mycc.kernel()
 print(hyperqc.performance_report())
 ```
 
 `accelerate()` returns an object of the same PySCF class family. Where HyperQC has nothing
 faster, the calculation runs on stock PySCF and says so. (For a molecule as small as the one
-above the SCF and the MP2 step stay on PySCF in float64 and only the CCSD ladder goes to the
-GPU; the report at the end lists those decisions.)
+above the SCF and the MP2 step stay on PySCF in float64 and only the CCSD step uses the GPU;
+the report at the end lists those decisions.)
 
 **Status: pre-alpha research code.** Developed and measured on a single laptop
 (Ryzen 5 7235HS, 4 cores; RTX 3050 Laptop, 6 GB; WSL2). Not published anywhere. Read
@@ -32,7 +32,7 @@ before relying on it.
 | Method | What HyperQC does | Status |
 |---|---|---|
 | DF-MP2, closed shell | own kernels: three-index integrals streamed from the CPU to the GPU, pair energies on GPU, CPU or both; optional verified float32 | fully accelerated |
-| CCSD and DF-CCSD, closed shell | the particle-particle ladder on the GPU while PySCF evaluates the other terms on the CPU; optional verified float32 | partially accelerated |
+| CCSD and DF-CCSD, closed shell | in every iteration the particle-particle ladder, the `(ov|vv)` terms and one of the two `(vo|ov)` chains on the GPU while the CPU evaluates the rest; optional verified float32 for the ladder | partially accelerated |
 | RHF, UHF, RKS (with or without DF) | delegated to GPU4PySCF above a measured size, otherwise PySCF with a corrected thread configuration | delegated |
 | everything else | stock PySCF, with a warning | fallback |
 
@@ -51,8 +51,8 @@ fastest of each. Tables, protocol and caveats: [`BENCHMARK_RESULTS.md`](BENCHMAR
 | DF-MP2, float64 | best PySCF configuration | 1.80x (1.20x to 2.17x) |
 | DF-MP2, verified float32 | GPU4PySCF float32 | 1.75x (1.43x to 2.48x) |
 | DF-MP2, verified float32 | best PySCF configuration | 3.25x (1.41x to 5.02x) |
-| DF-CCSD, float64, 5 systems | best PySCF configuration | 3.62x (1.75x to 7.02x) |
-| CCSD with conventional integrals, float64, 5 systems | best PySCF configuration | 1.23x (0.89x to 1.78x) |
+| DF-CCSD, float64, 5 systems | best PySCF configuration | 7.26x (3.76x to 14.94x) |
+| CCSD with conventional integrals, float64, 5 systems | best PySCF configuration | 1.73x (0.83x to 2.56x) |
 | DF-RHF, 5 systems, and DF-RKS, 4 systems | GPU4PySCF | none: HyperQC delegates to it |
 
 Things the table does not say:
@@ -60,9 +60,11 @@ Things the table does not say:
 - The first accelerated call in a process costs about 2 s more than a warm one. For small
   systems a single calculation in a fresh process is faster with plain PySCF.
 - Without a GPU, HyperQC is not faster than a well-configured PySCF.
-- For CCSD only the ladder runs on the GPU. Conventional CCSD gains little and the smallest
-  system measured is slower than with tuned PySCF; float32 brings no gain for CCSD; and an
-  accelerated CCSD needs more `max_memory` than PySCF alone to keep its speed.
+- For CCSD the integral transformation, (T) and a part of every iteration stay on the CPU.
+  The smallest system measured is left to PySCF and is slower than tuned PySCF (0.83x);
+  float32 brings no gain for CCSD; conventional CCSD of the largest system needs more
+  `max_memory` than PySCF alone to keep its speed (1.4x at 3000 MB, 2.0x at 4000 MB); and
+  that system is close to the largest whose GPU terms fit on a 6 GB card.
 - GPU4PySCF has no DF-CCSD, and its conventional CCSD is slower than PySCF on this machine.
 - One machine. On this GPU float64 is only 1.5 times as fast as the CPU while float32 is 29
   times faster than float64; a card with fast float64 would give different ratios.
@@ -74,8 +76,8 @@ Things the table does not say:
 - **It does not assume the GPU wins.** Small problems stay on PySCF; float64 work is shared
   between CPU and GPU from one work queue; whole methods go to GPU4PySCF where that is faster.
 - **It splits work by suitability.** In DF-MP2 the CPU generates integrals while the GPU
-  transforms, fits and contracts them. In CCSD the GPU evaluates the ladder while the CPU does
-  the remaining terms of the same iteration.
+  transforms, fits and contracts them. In CCSD the GPU evaluates the ladder and the terms
+  whose integrals fit on the card while the CPU does the rest of the same iteration.
 - **Reduced precision is opt-in and verified.** `precision="balanced"` runs the bulk matrix
   products in float32 and checks them against float64 in every calculation
   ([`docs/precision.md`](docs/precision.md)). Float64 (`"strict"`) is the default.

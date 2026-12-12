@@ -103,6 +103,8 @@ def _hyperqc_summary(run: dict[str, Any]) -> str:
                         f"{lad.get('seconds', 0.0):.1f} s")
             if lad.get("last_error_over_change") is not None:
                 bits.append(f"last float32 error / change {lad['last_error_over_change']:.1e}")
+        for note in lad.get("notes") or []:
+            bits.append(textwrap.shorten(str(note), 170, placeholder=" ..."))
         mem = info.get("memory") or {}
         if mem.get("limited"):
             bits.append(f"**PySCF's blocks squeezed by max_memory** (down to {mem.get('min_block')} "

@@ -93,6 +93,7 @@ Tuning keys (all optional):
 | `ccsd_overlap` | `True` | run the GPU parts concurrently with the CPU terms |
 | `ccsd_terms_gpu` | `True` | evaluate the `(ov|vv)` terms and one chain of the `(vo|ov)` loop on the GPU (off: PySCF's `update_amps` next to the GPU ladder) |
 | `ccsd_terms_batch_bytes` | 512 MiB | device memory for the unpacked `(ov|vv)` blocks of one batch of occupied orbitals |
+| `ccsd_terms_unverified_pyscf` | `False` | use the divided amplitude update with a PySCF release whose `update_amps` it has not been compared with (run `tests/test_ccsd_terms.py` first) |
 | `ccsd_blas_threads` | 1 | NumPy/SciPy BLAS threads during a CCSD step whose route HyperQC chose (0: pools untouched) |
 | `ccsd_plan` | `"auto"` | `"symmetric"` or `"blocks"` to force the device plan |
 | `ccsd_vram_fraction` | 0.92 | share of the free VRAM budget a plan may claim |

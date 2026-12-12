@@ -38,6 +38,11 @@ First development snapshot. Nothing has been published.
   ladder integrals in both precisions, the float32 copy is freed and the ladder runs in
   float64 (D-081). Before, those terms fell back to PySCF and the mode took about twice as
   long as `strict` for naphthalene/cc-pVDZ.
+- CCSD: the divided amplitude update is used only with a PySCF whose `update_amps` and
+  `_add_ovvv_` are the ones it was compared with (source digest; PySCF 2.15.1). Any other
+  release keeps PySCF's `update_amps` beside the GPU ladder, with a warning, until
+  `tests/test_ccsd_terms.py` has been run with it (`tuning['ccsd_terms_unverified_pyscf']`
+  overrides; D-082).
 - Hardware discovery closes the `/sys` files it reads (no `ResourceWarning`).
 - CCSD: a step whose route HyperQC chooses runs with one NumPy/SciPy BLAS thread
   (`tuning['ccsd_blas_threads']`, default 1), and the routing thresholds are measured: DF-CCSD

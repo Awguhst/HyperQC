@@ -8,6 +8,9 @@ Concrete, small-to-medium items. Larger directions are in `ROADMAP.md`.
 - [ ] CCSD: handle a device failure in the middle of an iteration when the ladder runs
       concurrently (today the float64 path falls back to PySCF per call; the float32 path
       switches to float64).
+- [ ] Run `tests/test_ccsd_terms.py` with other PySCF releases (2.8 to 2.14, and each new
+      one) in separate environments and add their digests to `VERIFIED_UPDATE_AMPS`; until
+      then the divided CCSD update is off for them (D-082).
 - [ ] Spot-check the remaining literature entries that were catalogued from bibliographic
       records only (`research/references/README.md`).
 
@@ -27,7 +30,15 @@ Concrete, small-to-medium items. Larger directions are in `ROADMAP.md`.
       left (D-080).
 - [ ] CCSD: a blocked device plan for the `(ov|vv)` terms and the `wVooV` chain when their
       integrals do not fit in VRAM next to the ladder (today: PySCF's `update_amps` beside
-      the GPU ladder, with a warning).
+      the GPU ladder, with a warning). On the 6 GB card that is everything beyond about 26
+      occupied and 150 virtual orbitals.
+- [ ] CCSD, `balanced`: the float32 ladder integrals and the GPU terms on the card, with the
+      float64 references on the CPU, would hold 879 MiB less VRAM for naphthalene than
+      float64 ladder integrals and the terms (D-081; not tried, and without a gain while the
+      CPU part limits the iteration).
+- [ ] A small CCSD that HyperQC hands to PySCF took 0.64 s where tuned PySCF took 0.53 s
+      (water/cc-pVTZ, warm medians of three runs measured eleven hours apart). Find out
+      whether that is HyperQC's bookkeeping or the machine.
 - [ ] CCSD: the split update holds two more arrays of the size of `t2` on the host per
       iteration than PySCF's loop; at a tight `max_memory` that is block size (D-080).
 - [ ] Use the pair symmetry `(ac|bd) = (bd|ac)` in the CCSD block plan (halves the assembly).

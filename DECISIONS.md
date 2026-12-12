@@ -280,7 +280,7 @@ CCSD are not affected; that was an assumption, and the measurements contradict i
 
 ## Coupled cluster
 
-### D-060 Only the particle-particle ladder of CCSD is replaced (adopted)
+### D-060 Only the particle-particle ladder of CCSD is replaced (adopted; more terms since D-080)
 Profile of one PySCF iteration, naphthalene/cc-pVDZ (24 occupied, 146 virtual): the ladder
 `sum_cd tau_ij^cd (ac|bd)` takes 5 s of 18 s with conventional integrals and 10-13 s of 20-23 s
 with density fitting. It enters through one method of the integral object
@@ -288,7 +288,7 @@ with density fitting. It enters through one method of the integral object
 adapters subclass `ccsd.CCSD` and `dfccsd.RCCSD`; everything else, including DIIS, (T) and the
 lambda equations, is PySCF's code.
 
-### D-061 Work is divided by term: ladder on the GPU, other terms concurrently on the CPU (adopted)
+### D-061 Work is divided by term: ladder on the GPU, other terms concurrently on the CPU (adopted; extended by D-080)
 The ladder enters the amplitude update linearly, so `update_amps` starts it on the GPU, lets
 PySCF compute the update without it, and adds `H / D` afterwards (exact; verified against
 PySCF's `update_amps` to 1e-12). The float64 ladder takes about 1.2 s on the GPU and is hidden
@@ -673,6 +673,18 @@ whose time goes into transposes, about 1.8 s of the 4.3 s for naphthalene) could
 device where it has time left. Systems whose `(ov|vv)` integrals do not fit in VRAM next to
 the ladder get the previous division; a blocked device plan would be needed for them.
 
+*In the benchmark suites* (all 18 HyperQC CCSD cases repeated at `0fb3bf3`; warm medians,
+previous division in parentheses). Conventional: water/cc-pVQZ 3.07 s (3.90), butane 5.32
+(9.31), benzene 7.23 (15.2), naphthalene at 3000 MB 159 (204) with a cold run of 108, at
+4000 MB 119 (174). Density-fitted: water/cc-pVTZ 0.48 (0.77), water/cc-pVQZ 1.37 (2.62),
+butane 4.26 (9.07), benzene 6.20 (14.2), naphthalene 61.7 (133). Against the best PySCF
+configuration that is 1.73 times (0.83 to 2.56) for conventional and 7.26 times (3.76 to
+14.94) for density-fitted integrals, from 1.23 and 3.62. The float64 total energies are
+equal to PySCF's in all cases; the correlation energies agree to 3e-14 Eh. By the planner's
+sizes naphthalene/cc-pVDZ is close to the largest system for which the terms fit on this
+card: 26 occupied and 150 virtual orbitals fit, 28 and 155 do not. The same suites showed
+`precision="balanced"` at twice the float64 time for naphthalene: D-081.
+
 ### D-081 CCSD: the device terms get the VRAM before the float32 copy of the ladder integrals (adopted)
 *What the benchmark showed.* The suites measured at `0fb3bf3`, the commit of D-080, have
 naphthalene/cc-pVDZ in both precision modes (seconds, one warm run; cold run in parentheses):
@@ -725,3 +737,36 @@ float64 integrals, and let the one or two float64 references of a run be PySCF's
 the CPU. That holds 879 MiB less than this decision does. It can only pay once the ladder is
 what an iteration waits for, which needs more of the CPU share on the device first (D-080,
 "Not done").
+
+*Suites repeated at `6122bd6`* (the three naphthalene cases with `balanced`; warm run, cold run
+in parentheses, before the change after the arrow): density-fitted 64.9 s (71.2) <- 131
+(135); conventional at 3000 MB 134 (138) <- 310 (330); at 4000 MB 111
+(128) <- 195 (202). The energies are those of `strict` in every digit stored.
+
+### D-082 CCSD: the divided update runs only with a PySCF source it was compared with (adopted)
+*The gap.* Since D-080 a part of every amplitude update is HyperQC's own code: the CPU share
+adapted from `pyscf.cc.ccsd.update_amps`, and device terms that replace what `_add_ovvv_`
+and one chain of that function compute. `split_update_reason` only asked whether the PySCF
+class still takes its `update_amps` from `pyscf.cc.ccsd`. A later PySCF release that changes
+a term inside the function would have gone unnoticed: HyperQC would have kept evaluating the
+formula of 2.15.1, and its amplitudes would have differed from the installed PySCF's without
+any sign. The test file that compares the two term by term only helps whoever runs it.
+
+*Decision.* `adapters/cc.py` holds the SHA-256 of the source text of `update_amps` and
+`_add_ovvv_` for every PySCF release the comparison was run with (`VERIFIED_UPDATE_AMPS`;
+today one entry, 2.15.1). When the installed functions have another digest, or their source
+cannot be read, the split update is not used: PySCF's `update_amps` runs beside the GPU
+ladder, with the `HyperQCFallbackWarning` and the reason in `hyperqc_info["terms"]`.
+`tuning['ccsd_terms_unverified_pyscf'] = True` overrides this for someone who has run the
+tests. One test fails with the digest of the installed PySCF when that is not in the table,
+so an upgrade of the development environment cannot pass silently either.
+
+*Cost.* Reading and hashing 11 000 characters once per process: 5 ms, measured.
+
+*What it does not cover.* A whitespace or comment change in PySCF switches the split update
+off until the digest is added; that is the price of comparing text. The digest does not
+cover functions the two call (`_add_vvvv`, the `eris` classes, `lib` helpers), which are
+used as they are and not re-implemented, nor the GPU ladder, which has replaced
+`_contract_vvvv_t2` since D-060 and is compared with PySCF by `hyperqc validate`. No other
+PySCF release than 2.15.1 has been installed here, so which of them share the digest is
+unknown; the package metadata still allows PySCF 2.8 or later.
