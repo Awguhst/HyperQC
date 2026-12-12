@@ -417,7 +417,6 @@ def markdown(rows: list[dict[str, Any]], name: str, suite: dict[str, Any],
     by = {(case_key(r), r["engine"], r["limits"]): r for r in rows}
     for method in sorted({k[0] for k in cases}):
         mcases = [k for k in cases if k[0] == method]
-        out.append(f"## {method.upper()}: speed-up summary\n")
         if method in ("ccsd", "df-ccsd"):
             cols = [("hyperqc-auto", "speedup_vs_pyscf_stock", "auto vs PySCF as installed"),
                     ("hyperqc-auto", "speedup_vs_best_pyscf", "auto vs best PySCF"),
@@ -440,28 +439,39 @@ def markdown(rows: list[dict[str, Any]], name: str, suite: dict[str, Any],
                     ("hyperqc-auto", "speedup_vs_gpu4pyscf", "auto vs best GPU4PySCF"),
                     ("hyperqc-cpu", "speedup_vs_pyscf_stock", "cpu vs PySCF as installed"),
                     (GPU4PYSCF_FP64, "speedup_vs_best_pyscf", "best GPU4PySCF vs best PySCF")]
-        out.append("| system | basis | N_ao | " + " | ".join(c[2] for c in cols) + " |")
-        out.append("|---|---|---:|" + "---:|" * len(cols))
         acc: dict[str, list[float]] = {c[2]: [] for c in cols}
+        table: list[tuple[str, str, Any, dict[str, Optional[float]]]] = []
         for k in mcases:
             any_row = next(r for r in rows if case_key(r) == k)
-            cells = []
+            values: dict[str, Optional[float]] = {}
             for eng, col, label in cols:
                 # a tuple of engines: the best value among those present
                 engs = (eng,) if isinstance(eng, str) else eng
                 found = [x for x in ((by.get((k, e, "")) or {}).get(col) for e in engs) if x]
                 v = max(found) if found else None
-                cells.append(_f(v, "{:.2f}x"))
+                values[label] = v
                 if v:
                     acc[label].append(v)
             label = k[2] + (f" ({k[1]})" if k[1] else "")
-            out.append(f"| {label} | {k[3]} | {any_row['nao'] or '–'} | " + " | ".join(cells) + " |")
-        out.append("| **geometric mean** | | | "
-                   + " | ".join(_f(geomean(acc[c[2]]), "**{:.2f}x**") for c in cols) + " |")
-        out.append("")
-        out.append("HyperQC *auto* computes in float64 throughout (precision `strict`); *balanced* "
-                   "runs the pair GEMMs in float32 and verifies a sample of pairs in float64 "
-                   "before accepting the result.\n" if method == "df-mp2" else "")
+            table.append((label, k[3], any_row["nao"] or "–", values))
+        # a column no case of this suite can fill (no such engine was run) is left out,
+        # and so is the whole table when nothing can be compared
+        shown = [c[2] for c in cols if acc[c[2]]]
+        if shown:
+            out.append(f"## {method.upper()}: speed-up summary\n")
+            out.append("| system | basis | N_ao | " + " | ".join(shown) + " |")
+            out.append("|---|---|---:|" + "---:|" * len(shown))
+            for label, basis, nao, values in table:
+                out.append(f"| {label} | {basis} | {nao} | "
+                           + " | ".join(_f(values[c], "{:.2f}x") for c in shown) + " |")
+            if len(table) > 1:
+                out.append("| **geometric mean** | | | "
+                           + " | ".join(_f(geomean(acc[c]), "**{:.2f}x**") for c in shown) + " |")
+            out.append("")
+        if method == "df-mp2":
+            out.append("HyperQC *auto* computes in float64 throughout (precision `strict`); "
+                       "*balanced* runs the pair GEMMs in float32 and verifies a sample of pairs "
+                       "in float64 before accepting the result.\n")
 
         # ---- per-case tables
         out.append(f"## {method.upper()}: all measurements\n")
@@ -507,14 +517,17 @@ def markdown(rows: list[dict[str, Any]], name: str, suite: dict[str, Any],
                     f"{_f(r['vram_peak_gib'], '{:.2f}')} | {r['what_ran']} |")
             out.append("")
     # ---- accuracy
-    out.append("## Accuracy\n")
-    out.append("| engine | cases | max \\|ΔE\\| vs PySCF (Eh) |")
-    out.append("|---|---:|---:|")
+    acc_lines = []
     for eng in sorted({r["engine"] for r in ok}, key=_engine_rank):
         d = [abs(r["delta_e"]) for r in ok if r["engine"] == eng and r.get("delta_e") is not None]
         if d:
-            out.append(f"| {ENGINE_NAMES.get(eng, eng)} | {len(d)} | {max(d):.1e} |")
-    out.append("")
+            acc_lines.append(f"| {ENGINE_NAMES.get(eng, eng)} | {len(d)} | {max(d):.1e} |")
+    if acc_lines:
+        out.append("## Accuracy\n")
+        out.append("| engine | cases | max \\|ΔE\\| vs PySCF (Eh) |")
+        out.append("|---|---:|---:|")
+        out.extend(acc_lines)
+        out.append("")
     out.append("Peak VRAM is read from the device (all processes), so it includes whatever the "
                "desktop session had allocated; peak RSS is this process' resident set.\n")
     failed = [r for r in rows if r["error"]]

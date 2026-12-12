@@ -33,26 +33,29 @@ from ..kernels.ccsd import LadderEngine, small_ladder
 
 __all__ = ["CCSD", "RCCSD", "DFCCSD", "DFRCCSD", "cpu_blas_threads"]
 
-#: NumPy/SciPy BLAS threads while PySCF evaluates the CPU terms of an iteration
-#: whose ladder runs on the GPU (``None``: leave the pools alone).  See
-#: :func:`cpu_blas_threads`.
-CPU_TERMS_BLAS_THREADS: Optional[int] = None
+#: NumPy/SciPy BLAS threads during a CCSD step whose route HyperQC chose
+#: (``None``: leave the pools alone).  See :func:`cpu_blas_threads`.
+STEP_BLAS_THREADS: Optional[int] = 1
 
 
 def cpu_blas_threads() -> Optional[int]:
-    """BLAS threads for the CPU terms of an offloaded iteration, or ``None``.
+    """BLAS threads for a CCSD step routed by HyperQC, or ``None``.
 
-    With the ladder on the GPU, what PySCF still computes on the CPU runs
-    mostly in its own OpenMP kernels; the pthread BLAS pools that NumPy and
-    SciPy bring then compete with those threads and with the GPU worker
-    instead of helping.  This does *not* hold for stock PySCF, whose
-    density-fitted ladder is a NumPy product and needs the BLAS threads, so
-    the limit is applied only to iterations whose ladder was taken over.
-    ``tuning['ccsd_blas_threads']`` overrides (0: no limit).
+    NumPy and SciPy bring pthread BLAS pools that run next to PySCF's OpenMP
+    kernels and oversubscribe the cores (D-064).  In CCSD the cost is not in
+    the amplitude equations but around them (integral transformation, DIIS,
+    the driver): limiting the pools to one thread for the whole step made the
+    step 1.07 to 3 times faster with the ladder on the GPU, and PySCF's own
+    code up to 2.6 times faster on problems small enough to stay there
+    (D-079).  It does *not* hold for a large density-fitted CCSD run by PySCF
+    alone, whose ladder is a NumPy product and needs the threads, so the limit
+    is applied only where HyperQC decided the route: the ladder is on the GPU,
+    or the problem was handed to PySCF as small.
+    ``tuning['ccsd_blas_threads']`` overrides the number (0: no limit).
     """
     forced = get_config().tuning.get("ccsd_blas_threads")
     if forced is None:
-        return CPU_TERMS_BLAS_THREADS
+        return STEP_BLAS_THREADS
     return int(forced) if int(forced) > 0 else None
 
 
@@ -127,6 +130,7 @@ class _LazyLadder:
                 self.failed = True
                 if mycc is not None:
                     mycc.hyperqc_info.update(route="pyscf", reason=str(exc))
+                    mycc._hyperqc_release_blas()
                     mycc._hyperqc_fallback("CCSD particle-particle ladder", str(exc))
             else:
                 get_profiler().record_decision(
@@ -195,7 +199,7 @@ class _LadderMixin:
         if reason is None and device == "auto":
             # decided from the calibrated CPU rate alone: a small job never
             # pays for initialising CUDA
-            small = small_ladder(nocc, nvir)
+            small = small_ladder(nocc, nvir, int(vvl.shape[-1]) if vvl is not None else None)
             if small is not None:
                 info.update(small)
                 prof.record_decision("ccsd-ladder", "pyscf", **small)
@@ -284,12 +288,9 @@ class _LadderMixin:
         nocc = t1.shape[0]
         future = engine.submit(tau_tril(t1, t2))
         self._hyperqc_note_memory(nocc, t1.shape[1])
-        n_blas = cpu_blas_threads()
-        self.hyperqc_info["blas_threads"] = n_blas                       # type: ignore[attr-defined]
         self._hyperqc_skip_ladder = True
         try:
-            with limit_blas_threads(n_blas) if n_blas else contextlib.nullcontext():
-                t1new, t2new = super().update_amps(t1, t2, eris)        # type: ignore[misc]
+            t1new, t2new = super().update_amps(t1, t2, eris)            # type: ignore[misc]
         finally:
             self._hyperqc_skip_ladder = False
         h = future.result()
@@ -300,14 +301,38 @@ class _LadderMixin:
 
     # -- driver --------------------------------------------------------------
     def ccsd(self, t1: Any = None, t2: Any = None, eris: Any = None) -> Any:
+        # One BLAS thread for the step when HyperQC chooses its route (see
+        # cpu_blas_threads).  The integral transformation comes before the
+        # route is known, so it is covered whenever a route will be chosen.
+        device = self.hyperqc_device or get_config().device              # type: ignore[attr-defined]
+        n_blas = cpu_blas_threads() if device != "cpu" else None
         if eris is None:
-            eris = self.ao2mo(self.mo_coeff)                             # type: ignore[attr-defined]
+            with limit_blas_threads(n_blas) if n_blas else contextlib.nullcontext():
+                eris = self.ao2mo(self.mo_coeff)                         # type: ignore[attr-defined]
+        info = self.hyperqc_info                                         # type: ignore[attr-defined]
+        routed = info.get("route") == "hyperqc" or info.get("ideal_ladder_seconds") is not None
+        if not routed:
+            n_blas = None            # PySCF alone, not as a small problem: its own configuration
+        info["blas_threads"] = n_blas
         try:
-            return super().ccsd(t1, t2, eris)                           # type: ignore[misc]
+            with contextlib.ExitStack() as pools:
+                if n_blas:
+                    pools.enter_context(limit_blas_threads(n_blas))
+                    self._hyperqc_blas_release = pools.close
+                return super().ccsd(t1, t2, eris)                       # type: ignore[misc]
         finally:
+            self.__dict__.pop("_hyperqc_blas_release", None)
             holder = getattr(eris, "_hyperqc_ladder", None)
             if holder is not None and holder.engine is not None:
                 self.hyperqc_info["ladder"] = holder.engine.info()
+
+    def _hyperqc_release_blas(self) -> None:
+        """Give the BLAS pools back in mid-step: the ladder has fallen back to
+        PySCF, which then runs alone and keeps its own thread configuration."""
+        release = self.__dict__.pop("_hyperqc_blas_release", None)
+        if release is not None:
+            release()
+            self.hyperqc_info["blas_threads"] = None                     # type: ignore[attr-defined]
 
     # -- interoperability ----------------------------------------------------
     def to_pyscf(self) -> Any:

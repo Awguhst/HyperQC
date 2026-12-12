@@ -73,7 +73,7 @@ from ..memory.allocator import get_memory_manager
 from ..memory.transfers import to_device, to_host
 from ..precision.policies import get_policy
 
-__all__ = ["LadderEngine", "pair_tables", "small_ladder", "ladder_flops"]
+__all__ = ["LadderEngine", "pair_tables", "small_ladder", "ladder_flops", "ladder_cpu_flops"]
 
 _MIB = 2**20
 
@@ -157,23 +157,59 @@ def ladder_flops(nocc: int, nvir: int) -> float:
     return float(nocc) * (nocc + 1) * float(nvir) ** 4
 
 
-def small_ladder(nocc: int, nvir: int) -> Optional[dict[str, Any]]:
+#: What PySCF's conventional ladder costs per virtual quadruple on top of the
+#: contraction itself (unpacking the four-fold packed ``(vv|vv)`` integrals),
+#: expressed in the same unit as ``nocc (nocc + 1)``.  Fitted to the time the
+#: GPU ladder saved on seven molecules on the reference machine (D-079).
+UNPACK_FLOP_EQUIVALENT = 140.0
+
+#: ``tuning['ccsd_upstream_below_s']`` and ``tuning['ccsd_df_upstream_below_s']``
+ROUTE_BELOW_SECONDS = 0.17
+ROUTE_BELOW_SECONDS_DF = 0.01
+
+
+def ladder_cpu_flops(nocc: int, nvir: int, naux: Optional[int] = None) -> float:
+    """Flop equivalents of one ladder evaluation by PySCF on the CPU.
+
+    The contraction, the unpacking of the integrals and, with density fitting,
+    the assembly of ``(ab|cd)`` from the three-index tensor, which PySCF repeats
+    in every iteration."""
+    quad = float(nvir) ** 4
+    flops = (nocc * (nocc + 1) + UNPACK_FLOP_EQUIVALENT) * quad
+    if naux:
+        flops += 0.5 * quad * float(naux)
+    return flops
+
+
+def small_ladder(nocc: int, nvir: int, naux: Optional[int] = None) -> Optional[dict[str, Any]]:
     """Decide whether a ladder is too small to be worth sending to the GPU.
 
-    Below ``tuning['ccsd_upstream_below_s']`` seconds of *ideal* CPU time per
-    evaluation (FLOPs / calibrated CPU GEMM rate) the fixed cost of the device
-    path -- two PCIe copies and a thread hand-over per iteration, the one-time
-    construction of the device integrals -- is not recovered and PySCF's own
-    code is used.  Returns ``None`` when the ladder should be accelerated."""
-    limit = float(get_config().tuning.get("ccsd_upstream_below_s", 0.05))
+    The estimate is the *ideal* CPU time of one evaluation by PySCF:
+    :func:`ladder_cpu_flops` over the calibrated CPU GEMM rate.  Below the
+    threshold the time the GPU ladder saves over a whole calculation is less
+    than the roughly 2 s it costs to start CUDA in a process, and PySCF's own
+    code is used.  The thresholds are measured (D-079): the saving was about
+    twelve times the estimate for conventional integrals, hence 0.17 s
+    (``tuning['ccsd_upstream_below_s']``); PySCF's density-fitted ladder is far
+    slower than its operation count suggests, hence 0.01 s for it
+    (``tuning['ccsd_df_upstream_below_s']``).  ``ccsd_upstream_below_s <= 0``
+    switches the rule off for both.  ``naux`` is the number of auxiliary
+    functions of a density-fitted calculation.  Returns ``None`` when the
+    ladder should be accelerated."""
+    tuning = get_config().tuning
+    limit = float(tuning.get("ccsd_upstream_below_s", ROUTE_BELOW_SECONDS))
     if limit <= 0.0:
         return None
-    flops = ladder_flops(nocc, nvir)
+    if naux:
+        limit = float(tuning.get("ccsd_df_upstream_below_s", ROUTE_BELOW_SECONDS_DF))
+        if limit <= 0.0:
+            return None
+    flops = ladder_cpu_flops(nocc, nvir, naux)
     rate = get_cost_model().gemm_rate("cpu", np.float64, 2048, 2048, 2048, corrected=False)
     ideal = flops / max(rate, 1.0)
     if ideal >= limit:
         return None
-    return {"reason": "small problem: fixed cost of the device path exceeds the gain",
+    return {"reason": "small problem: the GPU ladder would save less than starting CUDA costs",
             "ideal_ladder_seconds": ideal, "threshold_seconds": limit, "ladder_flops": flops}
 
 

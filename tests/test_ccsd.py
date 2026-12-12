@@ -17,7 +17,8 @@ from pyscf.cc import dfccsd as pyscf_dfccsd
 import hyperqc
 from hyperqc.adapters import cc as hq_cc
 from hyperqc.errors import HyperQCFallbackWarning, HyperQCMemoryError, HyperQCPerformanceWarning
-from hyperqc.kernels.ccsd import LadderEngine, ladder_flops, pair_tables, small_ladder
+from hyperqc.kernels.ccsd import (UNPACK_FLOP_EQUIVALENT, LadderEngine, ladder_cpu_flops,
+                                  ladder_flops, pair_tables, small_ladder)
 
 NVIR, NOCC, NAUX = 11, 4, 30
 ACCELERATE = {"ccsd_upstream_below_s": 0.0}
@@ -82,10 +83,27 @@ def test_pair_tables_follow_pyscf_packing():
 
 def test_ladder_flops_and_routing_threshold():
     assert ladder_flops(4, 10) == 4 * 5 * 10 ** 4
+    # PySCF's cost: contraction, unpacking and (density fitting) assembly of (ab|cd)
+    assert ladder_cpu_flops(4, 10) == (4 * 5 + UNPACK_FLOP_EQUIVALENT) * 10 ** 4
+    assert ladder_cpu_flops(4, 10, 30) == (4 * 5 + UNPACK_FLOP_EQUIVALENT + 15) * 10 ** 4
     assert small_ladder(4, 19) is not None                   # water / cc-pVDZ
+    assert small_ladder(4, 19, 84) is not None               # the same, density-fitted
     assert small_ladder(24, 146) is None                     # naphthalene / cc-pVDZ
-    with hyperqc.config_context(tuning=ACCELERATE):
+    assert small_ladder(24, 146, 672) is None
+    with hyperqc.config_context(tuning=ACCELERATE):          # switches the rule off for both
         assert small_ladder(4, 19) is None
+        assert small_ladder(4, 19, 84) is None
+    # the two kinds of integrals have their own threshold
+    with hyperqc.config_context(tuning={"ccsd_upstream_below_s": 1e9,
+                                        "ccsd_df_upstream_below_s": 1e-12}):
+        assert small_ladder(24, 146) is not None
+        assert small_ladder(4, 19, 84) is None
+    with hyperqc.config_context(tuning={"ccsd_upstream_below_s": 1e-12,
+                                        "ccsd_df_upstream_below_s": 1e9}):
+        assert small_ladder(4, 19) is None
+        info = small_ladder(24, 146, 672)
+        assert info is not None and info["threshold_seconds"] == 1e9
+        assert info["ladder_flops"] == ladder_cpu_flops(24, 146, 672)
 
 
 # ------------------------------------------------------------------ kernel
@@ -334,11 +352,11 @@ def test_strict_ccsd_matches_pyscf(water, kind, overlap):
 
 
 @pytest.mark.gpu
-@pytest.mark.parametrize("threads", [1, 0])
-def test_blas_threads_of_the_cpu_terms(water, threads):
-    """``tuning['ccsd_blas_threads']`` limits the NumPy/SciPy BLAS pools while
-    PySCF computes the CPU terms of an offloaded iteration, and only then: the
-    pools are back at their previous size afterwards, and 0 leaves them alone."""
+@pytest.mark.parametrize("threads", [None, 1, 0])
+def test_blas_threads_of_an_offloaded_step(water, threads):
+    """With the ladder on the GPU the NumPy/SciPy BLAS pools are limited to one
+    thread for the step (``tuning['ccsd_blas_threads']`` changes the number, 0
+    leaves the pools alone), and they are back at their size afterwards."""
     from threadpoolctl import threadpool_info
 
     def pools():
@@ -356,17 +374,57 @@ def test_blas_threads_of_the_cpu_terms(water, threads):
         return plain_update(self, t1, t2, eris)
 
     before = pools()
-    with hyperqc.config_context(tuning={**ACCELERATE, "ccsd_blas_threads": threads}):
+    tuning = dict(ACCELERATE) if threads is None else {**ACCELERATE, "ccsd_blas_threads": threads}
+    expected = 1 if threads is None else (threads or None)
+    with hyperqc.config_context(tuning=tuning):
         with pytest.MonkeyPatch.context() as mp:
             mp.setattr(pyscf_dfccsd.RCCSD, "update_amps", spy)
             my.kernel()
     assert pools() == before
     assert abs(my.e_corr - ref.e_corr) < 1e-10
-    assert my.hyperqc_info["blas_threads"] == (threads or None)
-    if threads:
-        assert seen and max(seen) == threads
+    assert my.hyperqc_info["route"] == "hyperqc"
+    assert my.hyperqc_info["blas_threads"] == expected
+    if expected:
+        assert seen and max(seen) == expected
     else:
         assert seen and max(seen) == max(n for _path, n in before)
+
+
+@pytest.mark.parametrize("kind", ["conv", "df"])
+def test_small_job_on_pyscf_runs_with_one_blas_thread(water, kind):
+    """A problem that ``auto`` hands to PySCF as small runs with one BLAS thread
+    (measured: up to 2.6 times faster, D-079); ``device="cpu"`` is PySCF as it is."""
+    from threadpoolctl import threadpool_info
+
+    def pools():
+        return sorted((lib["filepath"], lib["num_threads"]) for lib in threadpool_info()
+                      if lib["user_api"] == "blas")
+
+    mf, ref = water[kind]
+    base = pyscf_ccsd.CCSD if kind == "conv" else pyscf_dfccsd.RCCSD
+    plain_update = base.update_amps
+    seen = []
+
+    def spy(self, t1, t2, eris):
+        seen.append(max(n for _path, n in pools()))
+        return plain_update(self, t1, t2, eris)
+
+    before = pools()
+    widest = max(n for _path, n in before)
+    for device, tuning, expected in (("auto", {}, 1), ("auto", {"ccsd_blas_threads": 0}, None),
+                                     ("cpu", {}, None)):
+        seen.clear()
+        my = hyperqc.accelerate(cc.CCSD(mf, frozen=1), device=device)
+        my.conv_tol, my.conv_tol_normt = 1e-10, 1e-8
+        with hyperqc.config_context(tuning=tuning):
+            with pytest.MonkeyPatch.context() as mp:
+                mp.setattr(base, "update_amps", spy)
+                my.kernel()
+        assert pools() == before
+        assert my.hyperqc_info["route"] == "pyscf"
+        assert my.hyperqc_info["blas_threads"] == expected
+        assert seen and max(seen) == (expected or widest)
+        assert abs(my.e_corr - ref.e_corr) < 1e-10
 
 
 @pytest.mark.gpu
@@ -515,6 +573,7 @@ def test_small_problem_stays_on_pyscf_in_auto_mode(water):
         my.kernel()
     assert my.hyperqc_info["route"] == "pyscf"
     assert my.hyperqc_info["ideal_ladder_seconds"] < my.hyperqc_info["threshold_seconds"]
+    assert my.hyperqc_info["blas_threads"] == 1
     assert abs(my.e_corr - ref.e_corr) < 1e-10
 
 
@@ -527,6 +586,7 @@ def test_no_vram_falls_back_with_a_warning(water):
         with pytest.warns(HyperQCFallbackWarning, match="ladder"):
             my.kernel()
     assert my.hyperqc_info["route"] == "pyscf"
+    assert my.hyperqc_info["blas_threads"] is None       # PySCF alone: the limit was lifted
     assert abs(my.e_corr - ref.e_corr) < 1e-10
 
 

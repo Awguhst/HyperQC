@@ -24,7 +24,14 @@ Concrete, small-to-medium items. Larger directions are in `ROADMAP.md`.
       float32 call is transfer and host arithmetic).
 - [ ] Use the pair symmetry `(ac|bd) = (bd|ac)` in the CCSD block plan (halves the assembly).
 - [ ] Measure the BLAS thread rule above 1000 basis functions.
-- [ ] Locate the CCSD routing break-even (`tuning['ccsd_upstream_below_s']`) by a scan.
+- [x] Locate the CCSD routing break-even: measured on seven molecules, separate thresholds
+      for conventional and density-fitted integrals (D-079).
+- [ ] CCSD routing does not ask whether CUDA is already running in the process; when it is,
+      the GPU ladder also pays for smaller conventional jobs (D-079). Measure a conventional
+      system between the estimates 0.083 s and 0.26 s to check the 0.17 s threshold.
+- [ ] `device="cpu"` CCSD keeps PySCF's thread configuration. One BLAS thread is faster for
+      conventional integrals at every size measured and slower for density-fitted ones at
+      benzene size (D-079); a rule per integral kind and size is not implemented.
 - [ ] Batch the DF-MP2 float64 verification on the GPU for systems with many occupied pairs.
 
 ## Tooling and documentation

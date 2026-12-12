@@ -245,9 +245,13 @@ PySCF's stock BLAS kernels), every record stores the contraction backend GPU4PyS
 and ratios are taken against the faster configuration. Measured in the final round (warm
 medians, as installed / with cuTENSOR): DF-MP2 float64 0.56 / 0.50 s (benzene/cc-pVTZ) to
 8.11 / 6.79 s (anthracene/cc-pVTZ), 1.02 to 1.29 times; DF-RHF 0.73 / 0.69 s
-(water5/def2-SVP) to 18.1 / 13.4 s (water10/def2-TZVPP), 1.07 to 1.38 times. With cuTENSOR
-loaded on both sides, HyperQC's delegated DF-RHF takes the same time as GPU4PySCF (1.47 /
-1.40 s, 11.2 / 11.4 s, 13.6 / 13.4 s).
+(water5/def2-SVP) to 18.1 / 13.4 s (water10/def2-TZVPP), 1.07 to 1.38 times; DF-RKS/B3LYP
+0.75 / 0.69 s (water/def2-TZVPP) to 32.6 / 28.3 s (vitamin C/def2-TZVPP), 0.91 to 1.15 times
+(one case, water5/def2-SVP, was faster without cuTENSOR: 2.05 / 2.25 s, its two cuTENSOR runs
+being 2.09 and 2.41 s); conventional CCSD 1.00 to 1.03 times. With cuTENSOR loaded on both
+sides, HyperQC's delegated SCF takes the same time as GPU4PySCF (HyperQC / GPU4PySCF, DF-RHF:
+1.47 / 1.40 s, 11.2 / 11.4 s, 13.6 / 13.4 s; DF-RKS: 2.38 / 2.25 s, 4.00 / 3.97 s, 28.3 /
+28.3 s).
 The lesson is the one of D-053 and D-071: a baseline has to be run in the state its own
 documentation recommends, and the harness has to record enough to show that it was.
 
@@ -270,9 +274,9 @@ limit is a guess (above it threaded diagonalisation should pay); it was not reac
 machine (`research/RESEARCH_GAPS.md`). PySCF's DF-MP2 gains less from the same setting: 1 % to
 22 % in the `mp2` suite (water10/cc-pVDZ 1.53 -> 1.19 s, naphthalene/cc-pVTZ 2.75 -> 2.41 s,
 anthracene/cc-pVTZ 8.32 -> 7.55 s, benzene/cc-pVTZ unchanged), which is why the benchmark
-reports carry that configuration as a separate PySCF engine ("tuned"). CCSD has not been
-measured with one BLAS thread. An earlier version of this entry said that DF-MP2 and CCSD are
-not affected; that was an assumption, and the measurement contradicts it for DF-MP2.
+reports carry that configuration as a separate PySCF engine ("tuned"). CCSD gains up to a
+factor of 2.6 on small systems (D-079). An earlier version of this entry said that DF-MP2 and
+CCSD are not affected; that was an assumption, and the measurements contradict it for both.
 
 ## Coupled cluster
 
@@ -301,14 +305,15 @@ within 1e-12 Eh and amplitudes within 1e-11 of the float64 calculation. `experim
 never takes a reference; its error (about 1e-9 Eh on the same systems) is measured and
 reported, not controlled.
 
-### D-063 Small CCSD jobs stay on PySCF (adopted; threshold estimated)
-Below 0.05 s of ideal CPU time per ladder evaluation (`tuning['ccsd_upstream_below_s']`),
-`device="auto"` uses PySCF: the device path costs two PCIe copies per iteration and the
-one-time construction of the device integrals. The decision is taken from the calibrated CPU
-rate before CUDA is initialised (true since D-074; before that, loading the calibration
-itself initialised CUDA). The value is an estimate from those fixed costs; the `cc`
-benchmark suite brackets it (water/cc-pVTZ below, benzene/cc-pVDZ above) but does not locate
-the break-even point.
+### D-063 Small CCSD jobs stay on PySCF (adopted; thresholds measured in D-079)
+Below a threshold of ideal CPU time per ladder evaluation, `device="auto"` uses PySCF: the
+device path costs two PCIe copies per iteration, the one-time construction of the device
+integrals and, once per process, the start-up of CUDA. The decision is taken from the
+calibrated CPU rate before CUDA is initialised (true since D-074; before that, loading the
+calibration itself initialised CUDA). The first threshold, 0.05 s of contraction time for
+both kinds of integrals, was an estimate. D-079 replaced it by a measured one for
+conventional integrals and a much lower one for density-fitted integrals, where the estimate
+had left jobs on PySCF that the GPU ladder runs up to ten times faster.
 
 ### D-065 The ladder integrals are stored as W+ and W- on the device when they fit (adopted)
 With `W+-[(c>=d),(a>=b)] = ((ac|bd) +- (ad|bc))/2` the ladder is two GEMMs on packed pair
@@ -321,9 +326,14 @@ virtual spaces.
 
 ### D-066 CCSD is not delegated to GPU4PySCF (adopted)
 GPU4PySCF 1.9.3 has an integral-direct float64 CCSD without density fitting, (T) or lambda
-equations. On this card it took 91 s for three iterations of naphthalene/cc-pVDZ (PySCF on the
-CPU: about 18 s per iteration) and 15.6 s for water/cc-pVTZ (PySCF: 1.6 s). It is kept as a
-benchmark reference only.
+equations. On this card it is slower than PySCF on the CPU at every size measured. Final
+round, whole CCSD step, warm, seconds (GPU4PySCF with cuTENSOR / as installed / best PySCF
+configuration): water/cc-pVTZ 16.4 / 16.5 / 0.53, benzene/cc-pVDZ 51.5 / 52.6 / 18.5,
+naphthalene/cc-pVDZ 292 / 299 / 226 (single runs). The first measurements behind this entry
+were taken without cuTENSOR (D-077); loading it changes GPU4PySCF's CCSD by 0 to 3 %, so the
+decision stands. Its naphthalene energy differs from PySCF's by 1.5e-4 Eh in both
+configurations after the same 11 iterations, while the two smaller systems agree to 1e-12 Eh;
+the cause was not investigated. GPU4PySCF's CCSD is kept as a benchmark reference only.
 
 ### D-067 Cached device memory is returned to the driver when an engine goes away (adopted)
 Under WSL2 an over-committed card does not raise out-of-memory: it pages into shared system
@@ -393,7 +403,7 @@ mains power, repeats a case that lost it or slept, and the report states how man
 a normal state. The probe (NumPy `sin` on all hardware threads) scatters by about 10 % between
 fresh processes, so it only shows gross changes.
 
-### D-075 The CPU terms of an offloaded CCSD iteration keep their BLAS threads (option kept, default off)
+### D-075 The CPU terms of an offloaded CCSD iteration keep their BLAS threads (superseded by D-079)
 On battery, limiting NumPy's and SciPy's BLAS pools to one thread while PySCF computes the
 CPU terms next to the GPU ladder looked like a 15-20 % gain (benzene/cc-pVDZ, four iterations).
 On mains power it is not there. Whole CCSD step, HyperQC `strict`, pools untouched / 1 thread /
@@ -403,6 +413,8 @@ one run each, iterations only: density-fitted 147 / 142 / 138 s, conventional 13
 138 s. The differences are inside the run-to-run scatter. `tuning['ccsd_blas_threads']`
 exists for other machines; the default leaves the pools alone. The battery result is a
 reminder of D-072: a power-limited CPU rewards fewer threads, a mains-powered one does not.
+This entry limited the pools only around `update_amps`. D-079 found the cost outside the
+amplitude equations and limits the pools for the whole step, by default.
 
 ### D-076 Benchmarks record a GPU speed probe before every case (adopted)
 The same HyperQC case (anthracene/cc-pVTZ DF-MP2, `auto`) took 3.87 s in one session and
@@ -433,3 +445,77 @@ block falls below an eighth of the virtual space (18 here: iterations are then 1
 slower than with large blocks). The benchmark suites keep 3000 MB for every
 engine; the `cc-memory` suite measures the same case at 4000 MB for PySCF and HyperQC.
 
+### D-079 A CCSD step routed by HyperQC runs with one BLAS thread; routing thresholds from measured savings (adopted)
+In the final benchmark round the smallest CCSD case, which `auto` hands to PySCF, took 1.85 s
+with HyperQC and 0.53 s with PySCF under `OPENBLAS_NUM_THREADS=1`. Three series of
+measurements followed (mains power, one process per series, whole CCSD step with a fresh
+object per run, configurations alternating, medians in seconds).
+
+*PySCF alone, BLAS pools untouched / one thread* (three runs each):
+
+| | occ / virt | conventional | density-fitted |
+|---|---:|---:|---:|
+| water/cc-pVDZ | 4 / 19 | 0.25 / 0.31 | 1.08 / 1.10 |
+| water/cc-pVTZ | 4 / 53 | 1.73 / 0.68 | 4.51 / 3.23 |
+| water dimer/cc-pVDZ | 8 / 38 | 1.86 / 0.77 | 3.98 / 2.71 |
+| methane/cc-pVTZ | 4 / 81 | 3.47 / 2.12 | 7.46 / 6.02 |
+| formaldehyde/cc-pVTZ | 6 / 80 | 5.43 / 3.98 | 12.2 / 10.4 |
+| butadiene/cc-pVDZ | 11 / 71 | 6.47 / 5.12 | 41.3 / 41.6 |
+| water/cc-pVQZ | 4 / 110 | 8.53 / 6.80 | 20.8 / 18.1 |
+
+*PySCF with one thread / GPU ladder with the pools untouched / GPU ladder with one BLAS thread
+for the whole step* (two runs each):
+
+| | conventional | density-fitted |
+|---|---:|---:|
+| water/cc-pVTZ | 0.63 / 1.68 / 0.57 | 2.91 / 1.71 / 0.68 |
+| water dimer/cc-pVDZ | 0.67 / 1.88 / 0.63 | 2.64 / 1.94 / 0.82 |
+| methane/cc-pVTZ | 2.32 / 2.42 / 1.48 | 5.27 / 2.06 / 1.12 |
+| formaldehyde/cc-pVTZ | 4.01 / 4.23 / 3.02 | 10.9 / 3.93 / 2.86 |
+| butadiene/cc-pVDZ | 5.48 / 5.45 / 4.57 | 44.4 / 5.84 / 4.30 |
+| water/cc-pVQZ | 7.85 / 5.34 / 4.48 | 20.3 / 3.81 / 2.77 |
+| benzene/cc-pVDZ | 18.7 / 15.8 / 14.6 | 39.5 / 15.7 / 14.7 |
+
+Limiting the pools only around `update_amps` (the option of D-075) changed nothing in a third
+series (water/cc-pVTZ 1.59 / 1.60 s, butadiene 5.69 / 5.79 s): the oversubscription costs its
+time in the integral transformation, DIIS and the driver, not in the amplitude equations. The
+first GPU call of a process took 2.83 s against 0.57 s warm, so starting CUDA costs about
+2.3 s once per process.
+
+Three consequences, all in `adapters/cc.py` and `kernels/ccsd.py`:
+
+1. **One BLAS thread for the whole step** (`ao2mo` and iterations) whenever HyperQC chooses
+   the route: the ladder is on the GPU, or `auto` hands the problem to PySCF as small.
+   `tuning['ccsd_blas_threads']` changes the number; 0 leaves the pools alone. With
+   `device="cpu"`, without a CUDA device, and after a fallback PySCF keeps its own
+   configuration: its density-fitted ladder is a NumPy product, and one thread made it slower
+   at benzene size (32.5 s with the pools untouched in the `cc` suite; with one thread 37.1 s
+   there and 39.5 s and 35.0 s in two of the series here). This supersedes D-075.
+2. **The routing estimate counts what PySCF's ladder costs**, not only the contraction: per
+   evaluation `(nocc (nocc + 1) + 140) nvir^4` flop equivalents, where 140 stands for the
+   unpacking of the packed integrals, plus `nvir^4 naux / 2` for the assembly of `(ab|cd)`
+   with density fitting. With the 140 the conventional savings of the second table (PySCF
+   with one thread minus GPU ladder with one thread: 0.06, 0.04, 0.84, 0.99, 0.91, 3.37,
+   4.12 s) are 11 to 13 times the estimate from methane upwards (estimates 0.077, 0.083,
+   0.077, 0.26, 0.32 s). The old estimate ranked butadiene (no gain) above water/cc-pVQZ
+   (3.4 s gained).
+3. **Thresholds where the saving equals the start-up of CUDA.** Conventional: 0.17 s
+   (`tuning['ccsd_upstream_below_s']`, twelve times which is 2 s). No system was measured
+   between 0.083 s and 0.26 s, so the value rests on the fit. Density-fitted: PySCF's ladder
+   takes 34 to 330 times its estimate over a calculation (savings 2.2, 1.8, 4.2, 8.1, 40, 17.6,
+   24.8 s), which no operation count explains; the threshold is 0.01 s
+   (`tuning['ccsd_df_upstream_below_s']`), between the water dimer (estimate 0.007 s, 1.8 s
+   saved) and water/cc-pVTZ (0.020 s, 2.2 s saved). `ccsd_upstream_below_s <= 0` switches the
+   rule off for both.
+
+Measured with the new defaults (PySCF with one thread / HyperQC `auto`, two runs each):
+conventional water/cc-pVTZ 0.79 / 0.78, water dimer 0.89 / 0.75, methane 2.75 / 2.62,
+formaldehyde 3.94 / 4.22, butadiene 5.09 / 5.19 (all five on PySCF), water/cc-pVQZ 7.63 / 4.56,
+benzene 19.9 / 15.3; density-fitted water/cc-pVTZ 3.67 / 0.62, water dimer 2.55 / 2.50 (on
+PySCF), methane 5.83 / 1.20, formaldehyde 9.57 / 2.87, butadiene 44.3 / 4.50, water/cc-pVQZ
+19.6 / 2.83, benzene 35.0 / 14.6. The first `auto` call of that process (density-fitted
+water/cc-pVTZ, with the start-up of CUDA) took 2.98 s.
+
+Not done: the rule does not ask whether CUDA is already running in the process, in which case
+the GPU ladder would also pay for the smaller conventional jobs (0.04 to 1 s per calculation
+in the second table). The constants are those of one machine.

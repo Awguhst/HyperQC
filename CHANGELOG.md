@@ -26,6 +26,12 @@ First development snapshot. Nothing has been published.
   `tuning['ccsd_blas_threads']`.
 
 ### Changed
+- CCSD: a step whose route HyperQC chooses runs with one NumPy/SciPy BLAS thread
+  (`tuning['ccsd_blas_threads']`, default 1), and the routing thresholds are measured: DF-CCSD
+  uses the GPU ladder from about water/cc-pVTZ size (`tuning['ccsd_df_upstream_below_s']`),
+  conventional CCSD from about water/cc-pVQZ size (`tuning['ccsd_upstream_below_s']`, now
+  0.17). Measured on small molecules: DF-CCSD 3 to 10 times faster than before, conventional
+  CCSD 1.2 to 2.6 times (`DECISIONS.md`, D-079).
 - The first accelerated call of a process is about 2.5 s shorter (integral-stream blocks
   capped at 64 MiB; calibration key without a CUDA context; compiler lookup only for the
   full hardware report). Jobs that `device="auto"` routes to PySCF no longer import CuPy or
