@@ -2,6 +2,7 @@
 against PySCF's ``update_amps``."""
 from __future__ import annotations
 
+import gc
 import warnings
 
 import numpy as np
@@ -333,7 +334,8 @@ def _budget_for_one_ladder_precision(mf):
     nocc, nvir = my.nocc, my.nmo - my.nocc
     device, fixed, per_k = _sizes(nocc, nvir)
     smallest = device + fixed + 3 * per_k           # one occupied index per batch
-    return (plan64 + (smallest + transient) / 0.92 + plan64 / 4) / 2**30
+    held = get_memory_manager().reserved("vram")    # by objects of earlier tests still alive
+    return (held + plan64 + (smallest + transient) / 0.92 + plan64 / 4) / 2**30
 
 
 @pytest.mark.gpu
@@ -341,6 +343,7 @@ def _budget_for_one_ladder_precision(mf):
 def test_device_terms_get_the_vram_before_float32_ladder_integrals(water, kind):
     mf, ref = water[kind]
     mgr = get_memory_manager()
+    gc.collect()          # objects of earlier tests that only the cycle collector frees
     reserved = mgr.reserved("vram")
     budget = _budget_for_one_ladder_precision(mf)
     # the control: without the device terms both ladder precisions fit, and the
@@ -366,6 +369,7 @@ def test_device_terms_get_the_vram_before_float32_ladder_integrals(water, kind):
     assert lad["fp64_device"] == lad["calls"] and lad["fp64_cpu"] == 0
     assert len(lad["notes"]) == 1 and "float32 increments not used" in lad["notes"][0]
     assert abs(my.e_corr - ref.e_corr) < 1e-10
+    gc.collect()          # PySCF 2.11 keeps the integrals of the control in a reference cycle
     assert mgr.reserved("vram") == reserved
 
 

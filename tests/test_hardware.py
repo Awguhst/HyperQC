@@ -26,11 +26,13 @@ def test_probe_closes_the_files_it_reads():
     import gc
     import warnings
 
+    gc.collect()                  # files other tests left open are not the probe's
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always", ResourceWarning)
         discovery.detect(refresh=True)
         gc.collect()
-    assert [str(w.message) for w in caught if issubclass(w.category, ResourceWarning)] == []
+    left_open = [str(w.message) for w in caught if issubclass(w.category, ResourceWarning)]
+    assert [m for m in left_open if "/sys/" in m or "/proc/" in m] == []
 
 
 @pytest.mark.gpu
@@ -187,7 +189,7 @@ def test_lookup_resolves_the_most_specific_class(water_dimer):
     from pyscf import cc, dft, mp, scf
     from pyscf.mp import dfmp2
 
-    mf = scf.RHF(water_dimer)
+    mf = scf.RHF(water_dimer).run()      # PySCF before 2.13 builds no DF-MP2 on an SCF not run
     assert compatibility.lookup(mf)["id"] == "rhf"
     assert compatibility.lookup(mf.density_fit())["id"] == "rhf"
     assert compatibility.lookup(scf.UHF(water_dimer))["id"] == "uhf"
@@ -209,7 +211,7 @@ def test_statuses_match_what_accelerate_does(water_dimer):
     from pyscf import cc, mp, scf
     from pyscf.mp import dfmp2
 
-    mf = scf.RHF(water_dimer)
+    mf = scf.RHF(water_dimer).run()      # PySCF before 2.13 builds no DF-MP2 on an SCF not run
     cases = [dfmp2.DFMP2(mf), mp.MP2(mf), cc.CCSD(mf), cc.UCCSD(scf.UHF(water_dimer)), mf]
     for obj in cases:
         status = compatibility.lookup(obj)["status"]
