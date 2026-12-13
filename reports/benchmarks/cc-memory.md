@@ -5,7 +5,7 @@ Conventional CCSD on naphthalene/cc-pVDZ with max_memory = 4000 MB instead of th
 - Generated 2026-12-12 22:28 from 4 case records (0 failed); measured 2026-12-12.
 - Hardware: AMD Ryzen 5 7235HS (4 cores / 8 threads), 7.6 GiB RAM visible to the OS, NVIDIA GeForce RTX 3050 6GB Laptop GPU (6 GiB VRAM), Linux (Ubuntu 24.04.4 LTS) under WSL2.
 - Software: python 3.12.3, numpy 2.5.5, scipy 1.18.1, pyscf 2.15.1, cupy-cuda12x 14.2.0, gpu4pyscf-cuda12x 1.9.3, cutensor-cu12 2.9.0, hyperqc 0.1.0.dev0.
-- HyperQC commits: `0fb3bf35f80f` (1 cases), `6122bd6a5d91` (1 cases), `f3bcb3d7ac9a` (1 cases), `85b345fc6ac1` (1 cases). The suite was not measured at a single commit; see `BENCHMARK_RESULTS.md` for what changed between them.
+- HyperQC commits: `29649ad3e072` (1 cases), `0696caa4997c` (1 cases), `c43863b8a5c9` (1 cases), `b8d844864482` (1 cases). The suite was not measured at a single commit; see `BENCHMARK_RESULTS.md` for what changed between them.
 - Protocol: one process per case, cases strictly sequential; one cold run, then one warm run with a fresh method object each; times are wall-clock seconds. Speed-ups are ratios of warm medians (>1: faster than the reference).
 - CCSD: the whole coupled-cluster step is timed (integral transformation and iterations to PySCF's default thresholds, conv_tol 1e-7 Eh and 1e-5 on the amplitudes) on a converged RHF reference; frozen core. GPU4PySCF's CCSD is integral-direct on the GPU and exists for conventional integrals only. For conventional CCSD the CPU engines start with the AO integrals in memory whenever PySCF would have kept them after the SCF (it then transforms them in core), as in a script that runs SCF and CCSD in one process.
 - PySCF `max_memory`: 4000 MB (the same for every engine of a case).

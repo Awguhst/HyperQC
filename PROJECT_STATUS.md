@@ -127,21 +127,21 @@ Environment of the measurements: `reports/environment_freeze_linux.txt`,
 
 | Commit | Content |
 |---|---|
-| `bcec5d5` | Repository skeleton, hardware discovery, calibration, core runtime |
-| `98d340b` | DF-RMP2 on the heterogeneous runtime, benchmark worker, literature review |
-| `4355674` | Streamed metric fit, small-problem routing, benchmark suite runner |
-| `03fe0a3` | SCF adapter: thread budget and measured GPU4PySCF crossovers; compatibility matrix |
-| `b7cae9b` | Command line interface |
-| `f43b872` | Closed-shell CCSD: ladder on the GPU, concurrent with the CPU terms |
-| `cf87e69` | CCSD: lazy cuTENSOR start-up, one-pass sample read; benchmark protocol fix |
-| `3891414` | Benchmarks record the machine state and wait for mains power |
-| `a2f24f4` to `325cace` | Start-up cost (stream blocks, CUDA-free calibration key), optional BLAS-thread limit for CCSD, GPU speed probe |
-| `a5fd7fa` | GPU4PySCF baseline with cuTENSOR loaded |
-| `77c48e3` | CCSD warns when `max_memory` squeezes PySCF's blocks; `cc-memory` suite |
-| `8d13a1d` | SCF adapter decides small jobs by size before looking for GPU4PySCF |
-| `f3bcb3d` | CCSD: one BLAS thread for a step whose route HyperQC chose; routing thresholds from measured savings |
-| `1bd908e` | CCSD: the BLAS limit is lifted when `max_memory` squeezes PySCF's blocks; `cc-small` suite |
-| `82f2ae9` | Final measurement round: reports and result documents |
-| `0fb3bf3` | CCSD: the amplitude update divided by term between GPU and CPU (D-080) |
-| `6122bd6` | CCSD: the GPU terms get the VRAM before the float32 copy of the ladder integrals (D-081) |
-| `ee9c7d1` | CCSD: the divided update only with a PySCF source it was compared with (D-082) |
+| `c23ae51` | Repository skeleton, hardware discovery, calibration, core runtime |
+| `9ca476c` | DF-RMP2 on the heterogeneous runtime, benchmark worker, literature review |
+| `ac57f5a` | Streamed metric fit, small-problem routing, benchmark suite runner |
+| `466b450` | SCF adapter: thread budget and measured GPU4PySCF crossovers; compatibility matrix |
+| `2849e12` | Command line interface |
+| `944339b` | Closed-shell CCSD: ladder on the GPU, concurrent with the CPU terms |
+| `fda3852` | CCSD: lazy cuTENSOR start-up, one-pass sample read; benchmark protocol fix |
+| `09813af` | Benchmarks record the machine state and wait for mains power |
+| `80f52f4` to `9808304` | Start-up cost (stream blocks, CUDA-free calibration key), optional BLAS-thread limit for CCSD, GPU speed probe |
+| `7465308` | GPU4PySCF baseline with cuTENSOR loaded |
+| `2f70297` | CCSD warns when `max_memory` squeezes PySCF's blocks; `cc-memory` suite |
+| `f6ed31b` | SCF adapter decides small jobs by size before looking for GPU4PySCF |
+| `c43863b` | CCSD: one BLAS thread for a step whose route HyperQC chose; routing thresholds from measured savings |
+| `9a52042` | CCSD: the BLAS limit is lifted when `max_memory` squeezes PySCF's blocks; `cc-small` suite |
+| `785153f` | Final measurement round: reports and result documents |
+| `29649ad` | CCSD: the amplitude update divided by term between GPU and CPU (D-080) |
+| `0696caa` | CCSD: the GPU terms get the VRAM before the float32 copy of the ladder integrals (D-081) |
+| `db0112d` | CCSD: the divided update only with a PySCF source it was compared with (D-082) |

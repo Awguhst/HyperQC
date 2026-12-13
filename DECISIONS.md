@@ -673,7 +673,7 @@ whose time goes into transposes, about 1.8 s of the 4.3 s for naphthalene) could
 device where it has time left. Systems whose `(ov|vv)` integrals do not fit in VRAM next to
 the ladder get the previous division; a blocked device plan would be needed for them.
 
-*In the benchmark suites* (all 18 HyperQC CCSD cases repeated at `0fb3bf3`; warm medians,
+*In the benchmark suites* (all 18 HyperQC CCSD cases repeated at `29649ad`; warm medians,
 previous division in parentheses). Conventional: water/cc-pVQZ 3.07 s (3.90), butane 5.32
 (9.31), benzene 7.23 (15.2), naphthalene at 3000 MB 159 (204) with a cold run of 108, at
 4000 MB 119 (174). Density-fitted: water/cc-pVTZ 0.48 (0.77), water/cc-pVQZ 1.37 (2.62),
@@ -686,7 +686,7 @@ card: 26 occupied and 150 virtual orbitals fit, 28 and 155 do not. The same suit
 `precision="balanced"` at twice the float64 time for naphthalene: D-081.
 
 ### D-081 CCSD: the device terms get the VRAM before the float32 copy of the ladder integrals (adopted)
-*What the benchmark showed.* The suites measured at `0fb3bf3`, the commit of D-080, have
+*What the benchmark showed.* The suites measured at `29649ad`, the commit of D-080, have
 naphthalene/cc-pVDZ in both precision modes (seconds, one warm run; cold run in parentheses):
 
 | | float64 (`strict`) | float32 increments (`balanced`) |
@@ -738,7 +738,7 @@ the CPU. That holds 879 MiB less than this decision does. It can only pay once t
 what an iteration waits for, which needs more of the CPU share on the device first (D-080,
 "Not done").
 
-*Suites repeated at `6122bd6`* (the three naphthalene cases with `balanced`; warm run, cold run
+*Suites repeated at `0696caa`* (the three naphthalene cases with `balanced`; warm run, cold run
 in parentheses, before the change after the arrow): density-fitted 64.9 s (71.2) <- 131
 (135); conventional at 3000 MB 134 (138) <- 310 (330); at 4000 MB 111
 (128) <- 195 (202). The energies are those of `strict` in every digit stored.
@@ -807,7 +807,7 @@ times of day. The records of both runs are in `reports/raw/_cc_D083_first_run/` 
 `reports/raw/_cc_D083_gated_stopped/`.
 
 ### D-084 The suite runner waits for a quiet host and repeats a case measured on a busy one (adopted)
-*The observation.* The first run of D-083 (2026-12-12 23:27 to 01:54, commit `1292213`, all
+*The observation.* The first run of D-083 (2026-12-12 23:27 to 01:54, commit `7f034f5`, all
 three CCSD suites) started when a monitor on the Windows side had seen less than 5 % CPU load
 from other programs for five minutes, and then went on whatever happened. From 23:38 to 00:48
 a browser took 15 to 21 % of the CPUs. 19 of the 51 records overlap a minute above 8 %, among
@@ -874,7 +874,7 @@ and `_add_ovvv_` was also computed from the `ccsd.py` of every release tag.
   That is not HyperQC's to fix.
 - Under NumPy 2.2.6 and SciPy 1.15.3, 2.10.0, 2.11.0, 2.12.1, 2.13.1, 2.14.0 and 2.15.1 pass
   every test once three tests that depended on what earlier tests left behind were corrected
-  (commit `1292213`).
+  (commit `7f034f5`).
 - 2.8.0 and 2.9.0 have no `pyscf.mp.dfmp2.DFRMP2`; their class was `DFMP2`, with other
   internals. HyperQC's DF-MP2 adapter subclasses `DFRMP2`, and its failed import broke
   `accelerate()` for every method, CCSD included: 63 failures and 41 errors.

@@ -5,7 +5,7 @@ Density-fitted RHF and RKS/B3LYP from scratch (HyperQC delegates to GPU4PySCF ab
 - Generated 2026-12-12 14:12 from 63 case records (0 failed); measured 2026-12-12.
 - Hardware: AMD Ryzen 5 7235HS (4 cores / 8 threads), 7.6 GiB RAM visible to the OS, NVIDIA GeForce RTX 3050 6GB Laptop GPU (6 GiB VRAM), Linux (Ubuntu 24.04.4 LTS) under WSL2.
 - Software: python 3.12.3, numpy 2.5.5, scipy 1.18.1, pyscf 2.15.1, cupy-cuda12x 14.2.0, gpu4pyscf-cuda12x 1.9.3, cutensor-cu12 2.9.0, hyperqc 0.1.0.dev0.
-- HyperQC commits: `77c48e3ab917` (39 cases), `85b345fc6ac1` (24 cases). The suite was not measured at a single commit; see `BENCHMARK_RESULTS.md` for what changed between them.
+- HyperQC commits: `2f7029704811` (39 cases), `b8d844864482` (24 cases). The suite was not measured at a single commit; see `BENCHMARK_RESULTS.md` for what changed between them.
 - Protocol: one process per case, cases strictly sequential; one cold run, then 2 warm runs with a fresh method object each; times are wall-clock seconds. Speed-ups are ratios of warm medians (>1: faster than the reference).
 - PySCF `max_memory`: 3000 MB (the same for every engine of a case).
 - GPU4PySCF contraction backend, recorded per case: cuTENSOR in 9 of 18 GPU4PySCF cases, `cupy.einsum` in 9. The *as installed* rows show what the pip wheels give on this machine: the loader does not find the cuTENSOR libraries, `import cupyx.cutensor` fails and GPU4PySCF falls back with a one-line warning. The other GPU4PySCF rows pre-load the libraries first (the same pre-load HyperQC does in its own processes), and ratios "vs best GPU4PySCF" use the faster of the two.

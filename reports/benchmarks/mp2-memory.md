@@ -5,7 +5,7 @@ DF-MP2 with artificially small VRAM / RAM budgets (tiled and out-of-core executi
 - Generated 2026-12-12 14:12 from 5 case records (0 failed); measured 2026-12-12.
 - Hardware: AMD Ryzen 5 7235HS (4 cores / 8 threads), 7.6 GiB RAM visible to the OS, NVIDIA GeForce RTX 3050 6GB Laptop GPU (6 GiB VRAM), Linux (Ubuntu 24.04.4 LTS) under WSL2.
 - Software: python 3.12.3, numpy 2.5.5, scipy 1.18.1, pyscf 2.15.1, cupy-cuda12x 14.2.0, gpu4pyscf-cuda12x 1.9.3, cutensor-cu12 2.9.0, hyperqc 0.1.0.dev0.
-- HyperQC commit: `85b345fc6ac1`.
+- HyperQC commit: `b8d844864482`.
 - Protocol: one process per case, cases strictly sequential; one cold run, then 2 warm runs with a fresh method object each; times are wall-clock seconds. Speed-ups are ratios of warm medians (>1: faster than the reference).
 - DF-MP2: only the correlation step is timed (three-centre integrals, transformation, fit, pair energies; no amplitudes stored) on a converged DF-RHF reference computed beforehand with PySCF; identical RI basis and frozen core for every engine.
 - PySCF `max_memory`: 3000 MB (the same for every engine of a case).

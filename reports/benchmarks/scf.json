@@ -38,7 +38,7 @@
   "gpu4pyscf-cuda12x": "1.9.3",
   "cutensor-cu12": "2.9.0",
   "hyperqc": "0.1.0.dev0",
-  "hyperqc_git_commit": "77c48e3ab917"
+  "hyperqc_git_commit": "2f7029704811"
  },
  "rows": [
   {

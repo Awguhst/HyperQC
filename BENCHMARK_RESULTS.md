@@ -25,39 +25,39 @@ six suites, none failed.
 
 | Suite | Cases | HyperQC commit |
 |---|---:|---|
-| `mp2`: DF-MP2, 5 systems, 11 engines | 55 | `77c48e3` |
-| `scf`: DF-RHF on 5 systems and DF-RKS/B3LYP on 4, 7 engines | 63 | `77c48e3` (39 cases), `85b345f` (24 cases) |
-| `mp2-memory`: DF-MP2 under VRAM and RAM limits | 5 | `85b345f` |
-| `cc`: CCSD and DF-CCSD, 3 systems | 35 | `85b345f` (21 cases), `1bd908e` (2 cases), `0fb3bf3` (10 cases), `6122bd6` (2 cases) |
-| `cc-small`: CCSD and DF-CCSD, 2 more small systems | 12 | `1bd908e` (8 cases), `0fb3bf3` (4 cases) |
-| `cc-memory`: CCSD at a larger `max_memory` | 4 | `85b345f` (1 case), `f3bcb3d` (1 case), `0fb3bf3` (1 case), `6122bd6` (1 case) |
+| `mp2`: DF-MP2, 5 systems, 11 engines | 55 | `2f70297` |
+| `scf`: DF-RHF on 5 systems and DF-RKS/B3LYP on 4, 7 engines | 63 | `2f70297` (39 cases), `b8d8448` (24 cases) |
+| `mp2-memory`: DF-MP2 under VRAM and RAM limits | 5 | `b8d8448` |
+| `cc`: CCSD and DF-CCSD, 3 systems | 35 | `b8d8448` (21 cases), `9a52042` (2 cases), `29649ad` (10 cases), `0696caa` (2 cases) |
+| `cc-small`: CCSD and DF-CCSD, 2 more small systems | 12 | `9a52042` (8 cases), `29649ad` (4 cases) |
+| `cc-memory`: CCSD at a larger `max_memory` | 4 | `b8d8448` (1 case), `c43863b` (1 case), `29649ad` (1 case), `0696caa` (1 case) |
 
-The only code change between `77c48e3` and `85b345f` is in the SCF adapter: a small job that
+The only code change between `2f70297` and `b8d8448` is in the SCF adapter: a small job that
 stays on PySCF no longer imports GPU4PySCF first. The three cases it affects (`hyperqc-auto`
 on the two smallest systems) were measured again after the change.
 
 The CCSD adapter changed four times during the round, each time because of what the round
 had just shown, and the HyperQC cases concerned were measured again after each change:
 
-1. In the first pass of the `cc` suite (at `85b345f`) HyperQC took 1.85 s for the smallest
+1. In the first pass of the `cc` suite (at `b8d8448`) HyperQC took 1.85 s for the smallest
    case, where tuned PySCF took 0.53 s, and 4.10 s against 2.98 s for the smallest
    density-fitted case. NumPy's and SciPy's thread pools were competing with PySCF's threads
-   during the step (`DECISIONS.md`, D-079). `f3bcb3d` runs a CCSD step whose route HyperQC
+   during the step (`DECISIONS.md`, D-079). `c43863b` runs a CCSD step whose route HyperQC
    chose with one BLAS thread and sets the routing thresholds from measured savings.
-   `1bd908e` lifts that limit when `max_memory` squeezes PySCF's blocks, after the first
+   `9a52042` lifts that limit when `max_memory` squeezes PySCF's blocks, after the first
    version had made that case slower (286 s where the first pass had 188 s).
 2. The second pass had only the ladder on the GPU. Conventional CCSD was 0.89 to 1.78 times as
    fast as the best PySCF configuration and DF-CCSD 1.75 to 7.0 times, and the GPU worked for
-   18 s of a 204 s naphthalene calculation. `0fb3bf3` divides the amplitude update by term
+   18 s of a 204 s naphthalene calculation. `29649ad` divides the amplitude update by term
    between the two devices (D-080).
 3. The third pass showed `precision="balanced"` taking 1.6 to 2.1 times as long as float64
    for naphthalene: the GPU terms of the new division did not fit in VRAM next to ladder
-   integrals in two precisions. `6122bd6` gives those terms the memory first (D-081).
+   integrals in two precisions. `0696caa` gives those terms the memory first (D-081).
 
 What the tables show:
 
-- **HyperQC rows**: the 18 CCSD cases were measured at `0fb3bf3`, and the three naphthalene
-  cases with `precision="balanced"` again at `6122bd6`. That commit only acts when the GPU
+- **HyperQC rows**: the 18 CCSD cases were measured at `29649ad`, and the three naphthalene
+  cases with `precision="balanced"` again at `0696caa`. That commit only acts when the GPU
   terms do not fit next to both ladder precisions. The records of the other four `balanced`
   cases show that it would not have acted: one was handed to PySCF and three ran those terms
   on the GPU beside both precisions.
@@ -333,7 +333,7 @@ calculation, and their difference is run-to-run scatter of single runs.
   water/cc-pVTZ, 7.28 against 7.23 s and 6.23 against 6.20 s for benzene): a faster ladder
   does not shorten an iteration whose CPU part takes longer. For naphthalene the scheme no
   longer runs. It keeps the ladder integrals on the GPU in both precisions, and at that size
-  the other GPU terms do not fit next to both. In the pass before `6122bd6` the mode kept
+  the other GPU terms do not fit next to both. In the pass before `0696caa` the mode kept
   the increments and lost those terms, and took 131 s density-fitted and 310 s conventional;
   now it gives up the increments and takes 64.9 s and 134 s (D-081).
 - **GPU4PySCF's CCSD is slower than PySCF on this machine** in all three cases (16.4 s
