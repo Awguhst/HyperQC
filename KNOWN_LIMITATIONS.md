@@ -51,13 +51,13 @@ status of every method is in `COMPATIBILITY.md`; open research questions are in
 - **Float32 increments bring no speed-up for CCSD** on the reference machine: the ladder is
   not what limits the iteration. Where VRAM is short, `balanced` gives the memory to the
   other GPU terms and runs the ladder in float64 (D-081).
-- **The divided CCSD update is tied to PySCF 2.15.1.** The CPU part is adapted from that
-  release's `pyscf.cc.ccsd.update_amps`. With any other source of `update_amps` or
-  `_add_ovvv_` (another release, a patched installation, a PySCF class with its own
-  `update_amps`) PySCF's function runs beside the GPU ladder, with a warning: the division
-  before D-080. No other PySCF release has been tried, so it is not known which of them
-  have the same two functions. `tests/test_ccsd_terms.py` compares the update term by term
-  with the installed PySCF and tells how to enable it for a new release (D-082).
+- **The divided CCSD update is tied to the PySCF source it was compared with.** The CPU part
+  is adapted from PySCF's `pyscf.cc.ccsd.update_amps`. PySCF 2.8.0 to 2.15.1 have the same
+  `update_amps` and `_add_ovvv_`, and `tests/test_ccsd_terms.py` passes with each of them
+  (D-085). With any other source of the two (a later release that changes them, a patched
+  installation, a PySCF class with its own `update_amps`) PySCF's function runs beside the
+  GPU ladder, with a warning: the division before D-080. That test file compares the update
+  term by term with the installed PySCF and tells how to enable it for a new release (D-082).
 - **The GPU runtime counts against PySCF's `max_memory`.** A process that has run an
   accelerated CCSD holds about 0.7 GB more resident memory than PySCF alone, and PySCF
   subtracts the resident set from `max_memory` when it sizes the blocks of the CCSD terms that
@@ -96,8 +96,14 @@ status of every method is in `COMPATIBILITY.md`; open research questions are in
 
 - Developed and tested under WSL2 (Ubuntu 24.04, Python 3.12, CUDA 12 wheels). Native Windows
   and macOS have not been tested; GPU4PySCF has no Windows wheel.
-- The package metadata allows PySCF 2.8 or later and Python 3.10 to 3.12. Only PySCF 2.15.1
-  with Python 3.12 has been run.
+- The package metadata allows PySCF 2.10 or later and Python 3.10 to 3.12; only Python 3.12
+  has been run. The test suite passes with PySCF 2.10.0, 2.11.0, 2.12.1, 2.13.1, 2.14.0 and
+  2.15.1 under NumPy 2.2.6 and SciPy 1.15.3, and with 2.14.0, 2.15.0 and 2.15.1 under NumPy
+  2.5.5 and SciPy 1.18.1 (D-085). PySCF 2.10 to 2.13 fail inside PySCF under NumPy 2.5.5 and
+  SciPy 1.18.1 (its `lib.einsum`, its DF-MP2). Under PySCF 2.8 and 2.9, which have no
+  `DFRMP2` class yet, DF-MP2 runs on PySCF with a warning; the other methods pass their tests.
+  The CPU-only installation passes with the lowest declared NumPy and SciPy (1.26.4, 1.11.4);
+  CuPy 14 needs NumPy 2.
 - Under WSL2 an over-committed GPU does not report out-of-memory but becomes very slow. HyperQC
   plans against a VRAM budget and returns cached memory to the driver, but other processes on
   the card can still push it over.

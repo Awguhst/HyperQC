@@ -10,7 +10,7 @@ Laptop 6 GB, WSL2): closed-shell DF-MP2 with its own CPU+GPU kernels, closed-she
 DF-CCSD by dividing every amplitude update between GPU and CPU (the particle-particle
 ladder, the `(ov|vv)` terms and one of the two `(vo|ov)` chains on the GPU), and SCF by
 choosing between PySCF (with a corrected thread configuration) and GPU4PySCF from measured
-crossovers. Every other method runs on stock PySCF with an explicit warning. 275 tests pass;
+crossovers. Every other method runs on stock PySCF with an explicit warning. 283 tests pass;
 every kernel is tested against PySCF. The final measurement round is complete: 174 benchmark
 cases in six suites, none failed; the HyperQC CCSD cases were measured again after each of
 the two CCSD changes that followed it.
@@ -86,8 +86,9 @@ Details per milestone and the ordered list of next steps: `ROADMAP.md`. Small op
 
 See `KNOWN_LIMITATIONS.md`. The most important points:
 
-- One PySCF release (2.15.1). The divided CCSD update switches itself off, with a warning,
-  for any other source of PySCF's `update_amps` until it has been verified there.
+- PySCF 2.10 to 2.15.1 have been tested (D-085). The divided CCSD update switches itself
+  off, with a warning, for any other source of PySCF's `update_amps` until it has been
+  verified there.
 - One test machine. Constants that should come from calibration (SCF delegation sizes, the
   CCSD routing thresholds, the BLAS-thread rules) are measured values for this laptop, and
   the CCSD ones were set on molecules that are partly the same as the benchmark systems.
@@ -109,7 +110,7 @@ See `KNOWN_LIMITATIONS.md`. The most important points:
 
 ```bash
 bash scripts/setup_env.sh && source ~/.venvs/hyperqc/bin/activate && pip install -e ".[dev]"
-python -m pytest tests -q -p no:cacheprovider     # 275 passed on the reference machine
+python -m pytest tests -q -p no:cacheprovider     # 283 passed on the reference machine
 hyperqc validate
 python benchmarks/run_suite.py --suite mp2 --repeats 3      # the other suites: BENCHMARK_RESULTS.md
 python benchmarks/report.py reports/raw/mp2 --out reports/benchmarks --name mp2

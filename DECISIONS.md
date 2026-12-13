@@ -848,3 +848,36 @@ no busy minute only show that the readable processes were quiet. They are kept i
 again with the gate. A suite can now wait a long time while someone uses the machine;
 `--host-timeout` (12 h) stops it, and `--resume` continues. The MP2 and SCF suites were
 measured without the gate.
+
+### D-085 PySCF 2.10 or later; the divided CCSD update holds for PySCF 2.8.0 to 2.15.1 (measured)
+*Why.* The package metadata allowed PySCF 2.8, and D-082 left open which releases share the
+source that the divided CCSD update was compared with. Only 2.15.1 had been run.
+
+*How.* Every release from 2.8.0 to 2.15.0 was unpacked from PyPI into a directory of its own
+(`pip install --no-deps --target`; nothing in the virtual environment changed) and put in
+front of the installed one with `PYTHONPATH`, and so were NumPy 2.2.6 with SciPy 1.15.3 and
+NumPy 1.26.4 with SciPy 1.11.4. Then the whole test suite ran. The digest of `update_amps`
+and `_add_ovvv_` was also computed from the `ccsd.py` of every release tag.
+
+*Results.*
+- The eleven releases from 2.8.0 to 2.15.1 have the same digest.
+- Under NumPy 2.5.5 and SciPy 1.18.1, the environment here, 2.14.0, 2.15.0 and 2.15.1 pass
+  every test. 2.10 to 2.13 fail inside PySCF: the `lib.einsum` of 2.10 and 2.11 cannot unpack
+  what NumPy 2.5's `einsum_path` returns, and the DF-MP2 of 2.11 to 2.13 stops at an
+  assertion on the memory layout of its metric (in the reference calculations of the tests).
+  That is not HyperQC's to fix.
+- Under NumPy 2.2.6 and SciPy 1.15.3, 2.10.0, 2.11.0, 2.12.1, 2.13.1, 2.14.0 and 2.15.1 pass
+  every test once three tests that depended on what earlier tests left behind were corrected
+  (commit `1292213`).
+- 2.8.0 and 2.9.0 have no `pyscf.mp.dfmp2.DFRMP2`; their class was `DFMP2`, with other
+  internals. HyperQC's DF-MP2 adapter subclasses `DFRMP2`, and its failed import broke
+  `accelerate()` for every method, CCSD included: 63 failures and 41 errors.
+- The CPU-only installation with the lowest declared NumPy and SciPy (1.26.4, 1.11.4) and
+  PySCF 2.15.1: 126 tests pass, and the 156 GPU tests are skipped because CuPy 14 requires
+  NumPy 2.0 or later.
+
+*Decision.* `pyscf>=2.10`. With an older PySCF, `accelerate()` returns a DF-MP2 object
+unchanged with a `HyperQCFallbackWarning` that gives the reason, and the other handlers are
+not affected. On 2.8.0 and 2.9.0 every CCSD and SCF test then passes and only the DF-MP2
+tests fail. `VERIFIED_UPDATE_AMPS` names 2.8.0 to 2.15.1 for its one digest. Python 3.10 and
+3.11 remain untried.

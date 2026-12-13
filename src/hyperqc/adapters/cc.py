@@ -108,10 +108,11 @@ def add_ladder_to_update(t2new: np.ndarray, h_tril: np.ndarray, eia: np.ndarray)
 #: The PySCF sources the split amplitude update was compared with, term by
 #: term (``tests/test_ccsd_terms.py``): SHA-256 of the source text of
 #: ``pyscf.cc.ccsd.update_amps`` followed by that of ``_add_ovvv_``, and the
-#: release it was read from.  After a PySCF upgrade run that test file; when
-#: it passes, add the digest it prints for the new release.
+#: releases that have it and passed that test file (D-085).  After a PySCF
+#: upgrade run that test file; when it passes, add the digest it prints for
+#: the new release.
 VERIFIED_UPDATE_AMPS = {
-    "583c1bf442d95e27777943d2535d18787184833bdcc04d2c6e56cc84a459f3f4": "2.15.1",
+    "583c1bf442d95e27777943d2535d18787184833bdcc04d2c6e56cc84a459f3f4": "2.8.0 to 2.15.1",
 }
 
 

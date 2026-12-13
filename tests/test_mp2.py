@@ -340,6 +340,23 @@ def test_conventional_mp2_is_not_silently_replaced(dimer_ref):
     assert out is obj
 
 
+def test_pyscf_without_dfrmp2_keeps_its_dfmp2_and_the_other_adapters(dimer_ref, monkeypatch):
+    """PySCF before 2.10 named its DF-MP2 class DFMP2 and had no DFRMP2, which the adapter
+    subclasses: DF-MP2 then runs on PySCF with a warning, and CCSD is still accelerated."""
+    from pyscf import cc
+    from pyscf.mp import dfmp2
+
+    from hyperqc.api import is_accelerated
+
+    mf, _ = dimer_ref
+    obj = dfmp2.DFMP2(mf)
+    monkeypatch.delattr(dfmp2, "DFRMP2")        # for this test only
+    with pytest.warns(hyperqc.HyperQCFallbackWarning, match="needs PySCF 2.10 or later"):
+        out = hyperqc.accelerate(obj)
+    assert out is obj
+    assert is_accelerated(hyperqc.accelerate(cc.CCSD(mf)))
+
+
 def test_to_pyscf_round_trip(dimer_ref):
     from pyscf.mp import dfmp2
 

@@ -106,7 +106,7 @@ _ENTRIES: list[dict[str, Any]] = [
               "beyond that for DF); otherwise PySCF runs with a warning. When the integrals of "
               "the other GPU terms do not fit next to them (beyond about 26 occupied / 150 "
               "virtual orbitals on that card), or the installed PySCF's update_amps is not the "
-              "one the division was verified against (PySCF 2.15.1), PySCF's update_amps runs "
+              "one the division was verified against (PySCF 2.8.0 to 2.15.1), PySCF's update_amps runs "
               "beside the GPU ladder, also with a warning. AO-direct and out-of-core-only cases "
               "fall back. device='cpu' is PySCF's implementation."},
     {"id": "ccsd-t", "family": "Coupled cluster", "method": "(T) correction, CCSD density matrices",

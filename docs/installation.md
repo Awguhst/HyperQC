@@ -9,12 +9,15 @@ installed system-wide, and no driver or operating-system setting is changed.
 | | |
 |---|---|
 | Python | 3.10 - 3.12 |
-| CPU-only | NumPy, SciPy, h5py, psutil, threadpoolctl, PySCF >= 2.8 |
+| CPU-only | NumPy, SciPy, h5py, psutil, threadpoolctl, PySCF >= 2.10 |
 | GPU | An NVIDIA GPU with a working driver, CuPy for CUDA 12 (`cupy-cuda12x`), cuTENSOR (optional) |
 | Delegation / reference | GPU4PySCF (`gpu4pyscf-cuda12x`), Linux only |
 
 Tested configuration: Ubuntu 24.04 under WSL2, Python 3.12.3, PySCF 2.15.1, CuPy 14.2.0,
 GPU4PySCF 1.9.3, CUDA 12.9 runtime from pip wheels (`reports/environment_freeze_linux.txt`).
+The test suite has also been run with PySCF 2.10.0 to 2.15.0 and with older NumPy and SciPy
+releases; PySCF 2.10 to 2.13 need NumPy 2.2 and SciPy 1.15 or older (D-085,
+`KNOWN_LIMITATIONS.md`).
 
 ## Linux and WSL2
 

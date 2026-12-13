@@ -8,9 +8,9 @@ Concrete, small-to-medium items. Larger directions are in `ROADMAP.md`.
 - [ ] CCSD: handle a device failure in the middle of an iteration when the ladder runs
       concurrently (today the float64 path falls back to PySCF per call; the float32 path
       switches to float64).
-- [ ] Run `tests/test_ccsd_terms.py` with other PySCF releases (2.8 to 2.14, and each new
-      one) in separate environments and add their digests to `VERIFIED_UPDATE_AMPS`; until
-      then the divided CCSD update is off for them (D-082).
+- [x] Run the tests with other PySCF releases: 2.8.0 to 2.15.1 share the digest of D-082;
+      PySCF 2.10 or later is required (D-085). Repeat for each new release.
+- [ ] Run the test suite with Python 3.10 and 3.11.
 - [ ] Spot-check the remaining literature entries that were catalogued from bibliographic
       records only (`research/references/README.md`).
 

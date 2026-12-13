@@ -97,7 +97,7 @@ hyperqc doctor                         # environment check
 hyperqc validate                       # HyperQC against PySCF on small molecules
 ```
 
-Linux or WSL2, Python 3.10 to 3.12, PySCF 2.8 or later; for the GPU paths an NVIDIA driver and
+Linux or WSL2, Python 3.10 to 3.12, PySCF 2.10 or later; for the GPU paths an NVIDIA driver and
 CuPy for CUDA 12. The CPU-only installation works on its own. Nothing is installed
 system-wide. Details: [`docs/installation.md`](docs/installation.md).
 

@@ -29,7 +29,7 @@ dependencies = [
     "h5py>=3.8",
     "psutil>=5.9",
     "threadpoolctl>=3.2",
-    "pyscf>=2.8",
+    "pyscf>=2.10",
 ]
 
 [project.optional-dependencies]

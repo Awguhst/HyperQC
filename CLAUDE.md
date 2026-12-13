@@ -93,7 +93,8 @@ python benchmarks/report.py reports/raw/cc --out reports/benchmarks --name cc
   ladder-only division; do not extrapolate the CCSD benchmark ratios to them.
 - `adapters/cc_cpu.py` is adapted from `pyscf.cc.ccsd.update_amps` and is only used while the
   PySCF class still takes its `update_amps` from there and the source of that function and of
-  `_add_ovvv_` has a digest listed in `adapters/cc.py` (`VERIFIED_UPDATE_AMPS`; PySCF 2.15.1).
+  `_add_ovvv_` has a digest listed in `adapters/cc.py` (`VERIFIED_UPDATE_AMPS`; PySCF 2.8.0 to
+  2.15.1, D-085).
   After a PySCF upgrade run `tests/test_ccsd_terms.py`: it compares the split update term by
   term with the installed PySCF on random amplitudes, and one test fails with the new digest
   until it is added to that table (D-080, D-082).

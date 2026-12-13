@@ -41,6 +41,16 @@ def _qualname(obj: Any) -> str:
 def _df_rmp2(obj: Any, device: Optional[str], precision: Optional[str]) -> Optional[Any]:
     from pyscf.mp import dfmp2
 
+    if not hasattr(dfmp2, "DFRMP2"):
+        # PySCF before 2.10 (its DF-MP2 class was DFMP2 then): the adapter subclasses
+        # DFRMP2 and cannot even be imported.  Other methods must not suffer from that.
+        if isinstance(obj, getattr(dfmp2, "DFMP2", ())):
+            import pyscf
+
+            return _unchanged(obj, f"PySCF {pyscf.__version__} has no pyscf.mp.dfmp2.DFRMP2, "
+                                   "which the DF-MP2 adapter builds on; it needs PySCF 2.10 "
+                                   "or later")
+        return None
     from .adapters import mp as _mp
 
     if isinstance(obj, _mp.DFRMP2):
@@ -137,8 +147,14 @@ def accelerate(obj: Any, device: Optional[str] = None, precision: Optional[str] 
                 f" ({entry['notes']})" if entry.get("notes") else "")
     except Exception:  # noqa: BLE001 - the matrix is advisory
         pass
+    return _unchanged(obj, reason, stacklevel=3)
+
+
+def _unchanged(obj: Any, reason: str, stacklevel: int = 4) -> Any:
+    """Return ``obj`` as it is, with the fallback recorded and announced (``stacklevel``
+    points the warning at the caller of :func:`accelerate`)."""
     get_profiler().record_fallback(_qualname(obj), reason, "pyscf")
     if get_config().warn_on_fallback:
         warnings.warn(f"HyperQC: {_qualname(obj)} runs on stock PySCF ({reason}).",
-                      HyperQCFallbackWarning, stacklevel=2)
+                      HyperQCFallbackWarning, stacklevel=stacklevel)
     return obj

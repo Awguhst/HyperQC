@@ -44,6 +44,14 @@ First development snapshot. Nothing has been published.
   `tests/test_ccsd_terms.py` has been run with it (`tuning['ccsd_terms_unverified_pyscf']`
   overrides; D-082).
 - Hardware discovery closes the `/sys` files it reads (no `ResourceWarning`).
+- PySCF 2.10 or later is required (was 2.8): the DF-MP2 adapter builds on
+  `pyscf.mp.dfmp2.DFRMP2`, which older releases do not have. With an older PySCF,
+  `accelerate()` returns a DF-MP2 object unchanged with a warning; before, the failed import
+  broke it for every method (D-085).
+- Benchmarks: `scripts/host_load.ps1` and `run_suite.py --host-load`. Under WSL2 the runner
+  waits until other Windows programs leave the machine alone, records their load with every
+  case and measures a case again when they did not; the report marks a case above the limit
+  as not comparable (D-084).
 - CCSD: a step whose route HyperQC chooses runs with one NumPy/SciPy BLAS thread
   (`tuning['ccsd_blas_threads']`, default 1), and the routing thresholds are measured: DF-CCSD
   uses the GPU ladder from about water/cc-pVTZ size (`tuning['ccsd_df_upstream_below_s']`),
