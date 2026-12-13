@@ -65,6 +65,12 @@ python benchmarks/report.py reports/raw/cc --out reports/benchmarks --name cc
 - Benchmarks are only valid on mains power. `run_suite.py` waits for it and records the power
   state, suspends and a speed probe with every case; do not pass `--allow-battery` for
   numbers that go into a document.
+- Other Windows programs slow a case in WSL2 without appearing in it. For numbers that go into
+  a document, run `scripts/host_load.ps1 -Out reports\raw\host_load.txt -KeepAwake` on the
+  Windows side and pass `--host-load reports/raw/host_load.txt` to `run_suite.py` (D-084).
+  Run nothing else in WSL2 meanwhile: the gate cannot see load inside the virtual machine.
+  Get-Process misses protected processes (the virus scanner among them); the script reads
+  the performance counters.
 - `hyperqc.configure(tuning={...})` replaces the whole tuning dictionary.
 - Importing GPU4PySCF changes CuPy's default allocator for the process: benchmark engines
   never share a process.

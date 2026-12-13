@@ -1,10 +1,12 @@
-"""Power state, suspend detection and a CPU speed probe for the benchmark tooling.
+"""Power state, suspend detection, speed probes and the load of a WSL2 host for the
+benchmark tooling.
 
 A laptop that runs on battery, or that sleeps in the middle of a case, produces timings that
 say nothing about the code: while this project was measured, an unplugged charger made
 sustained CCSD runs 30-50 % slower and a standby period sat inside one case.  Every record
 therefore carries the evidence (``record["machine"]``), and ``run_suite.py`` does not measure
-on battery unless it is told to.
+on battery unless it is told to.  The same holds for other programs on the machine; under
+WSL2 they run on the Windows host, where only ``scripts/host_load.ps1`` can see them.
 
 Nothing here needs HyperQC or PySCF; a desktop without ``/sys/class/power_supply`` simply
 reports ``None`` for the power fields.
@@ -17,7 +19,9 @@ import threading
 import time
 from typing import Any, Optional
 
-__all__ = ["power_state", "on_battery", "cpu_probe", "gpu_probe", "StateWatch", "wait_for_ac"]
+__all__ = ["power_state", "on_battery", "cpu_probe", "gpu_probe", "StateWatch", "wait_for_ac",
+           "read_host_load", "host_load_during", "host_quiet", "wait_for_quiet_host",
+           "host_load_record"]
 
 _SYS = "/sys/class/power_supply"
 
@@ -196,6 +200,109 @@ def wait_for_ac(timeout_s: float, poll_s: float = 30.0, log: Any = print) -> flo
         log(f"    mains power is back after {waited / 60:.1f} min; settling for 60 s")
         time.sleep(60.0)
     return waited
+
+
+# ------------------------------------------------------------------ load of the host
+# Under WSL2 the programs of the Windows host take processor time from the virtual machine
+# without appearing in it, so a case cannot measure them.  scripts/host_load.ps1 does, on
+# the host, and appends one line per interval to a file:
+#     <unix time at the end of the interval> <interval in s> <percent> <busiest processes>
+# where <percent> is the share of all logical processors used by the host's programs.
+# In the first run of D-083 a browser took 15 to 21 % of the CPUs for an hour and the
+# PySCF baselines of two systems ran in that hour, while their HyperQC rows did not.
+
+HostSample = tuple[float, float, float, str]
+
+
+def read_host_load(path: str) -> list[HostSample]:
+    """``(end, seconds, percent, busiest)`` for every sample in a host-load file, oldest
+    first; comment lines and lines that do not parse are skipped."""
+    out: list[HostSample] = []
+    try:
+        with open(path, encoding="ascii", errors="replace") as fh:
+            for line in fh:
+                parts = line.split()
+                if len(parts) < 3 or parts[0].startswith("#"):
+                    continue
+                try:
+                    out.append((float(parts[0]), float(parts[1]), float(parts[2]),
+                                parts[3] if len(parts) > 3 else ""))
+                except ValueError:
+                    continue
+    except OSError:
+        pass
+    return out
+
+
+def host_load_during(samples: list[HostSample], t0: float, t1: float) -> list[HostSample]:
+    """The samples whose interval overlaps ``[t0, t1]``."""
+    return [s for s in samples if s[0] > t0 and s[0] - s[1] < t1]
+
+
+def host_quiet(samples: list[HostSample], now: float, limit: float,
+               quiet_s: float) -> tuple[bool, str]:
+    """Whether every sample of the last ``quiet_s`` seconds stayed below ``limit`` percent,
+    with the newest one no older than two intervals; otherwise ``False`` and why not.
+    With ``quiet_s <= 0`` only the monitor has to be alive."""
+    if not samples:
+        return False, "no host-load samples yet (is scripts/host_load.ps1 running?)"
+    end, interval, _, _ = samples[-1]
+    if now - end > 2 * interval + 30:
+        return False, (f"the newest host-load sample is {now - end:.0f} s old "
+                       "(is scripts/host_load.ps1 still running?)")
+    if quiet_s <= 0:
+        return True, ""
+    recent = [s for s in samples if s[0] > now - quiet_s]
+    loud = [s for s in recent if s[2] >= limit]
+    if loud:
+        s = loud[-1]
+        return False, f"other programs used {s[2]:.1f} % of the CPUs ({s[3] or '?'})"
+    if len(recent) < max(1, int(quiet_s // interval) - 1):
+        return False, "fewer host-load samples than the quiet period needs"
+    return True, ""
+
+
+def wait_for_quiet_host(path: str, limit: float, quiet_s: float, timeout_s: float,
+                        poll_s: float = 15.0, log: Any = print) -> float:
+    """Block until :func:`host_quiet` holds for the samples in ``path``; returns the seconds
+    waited.  Raises ``TimeoutError`` after ``timeout_s``."""
+    t0 = time.monotonic()
+    announced = 0.0
+    while True:
+        ok, why = host_quiet(read_host_load(path), time.time(), limit, quiet_s)
+        if ok:
+            break
+        waited = time.monotonic() - t0
+        if waited >= timeout_s:
+            raise TimeoutError(f"the host was not quiet for {waited / 60:.0f} min: {why}")
+        if not announced or waited - announced >= 1800:
+            log(f"    waiting for a quiet host: {why}")
+            announced = waited or 1e-9
+        time.sleep(poll_s)
+    waited = time.monotonic() - t0
+    if announced:
+        log(f"    the host is quiet after {waited / 60:.1f} min")
+    return waited
+
+
+def host_load_record(path: str, t0: float, t1: float, limit: float,
+                     wait_s: float = 75.0, poll_s: float = 5.0) -> Optional[dict[str, Any]]:
+    """Summary of the host load while a case ran from ``t0`` to ``t1`` (unix times), for
+    ``record["machine"]["host_load"]``.  Waits up to ``wait_s`` for the sample that covers
+    ``t1``; ``None`` when no sample overlaps the case."""
+    deadline = time.monotonic() + wait_s
+    samples = read_host_load(path)
+    while (not samples or samples[-1][0] < t1) and time.monotonic() < deadline:
+        time.sleep(poll_s)
+        samples = read_host_load(path)
+    during = host_load_during(samples, t0, t1)
+    if not during:
+        return None
+    busiest = max(during, key=lambda s: s[2])
+    return {"samples": len(during), "max_percent": round(busiest[2], 2),
+            "mean_percent": round(sum(s[2] for s in during) / len(during), 2),
+            "limit_percent": limit, "busiest": busiest[3],
+            "complete": samples[-1][0] >= t1, "source": os.path.basename(path)}
 
 
 if __name__ == "__main__":

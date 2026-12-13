@@ -799,3 +799,52 @@ not known; the CPU probes of the evening cases are lower than those of the morni
 *Decision.* The three CCSD suites are repeated in one pass at one commit, every engine, and
 the documents then take all CCSD numbers from that pass. Re-measuring only the baselines
 that look too fast would be selecting data.
+
+### D-084 The suite runner waits for a quiet host and repeats a case measured on a busy one (adopted)
+*The observation.* The first run of D-083 (2026-12-12 23:27 to 01:54, commit `1292213`, all
+three CCSD suites) started when a monitor on the Windows side had seen less than 5 % CPU load
+from other programs for five minutes, and then went on whatever happened. From 23:38 to 00:48
+a browser took 15 to 21 % of the CPUs. 19 of the 51 records overlap a minute above 8 %, among
+them all three PySCF baselines of DF-CCSD on naphthalene and both of conventional CCSD on
+naphthalene, while the HyperQC rows of both systems ran in quiet minutes: the run would have
+favoured HyperQC. A case inside WSL2 cannot see this. The host's programs take processor time
+from the virtual machine without appearing in it, and the CPU probes before and after a case
+only cover the moments they run.
+
+That monitor also undercounted. It added up the CPU time of the processes whose times
+Get-Process can read, and on this machine 43 processes are not among them: the virus scanner
+(`MsMpEng`, 15 to 20 % of one CPU during the check), the desktop compositor, `svchost`, the
+search indexer, a database server. Windows runs its scans and maintenance when the user is
+idle, which is when that monitor reported a quiet machine.
+
+*Decision.*
+- `scripts/host_load.ps1` samples the "Process" performance counters on the host every 30 s.
+  They cover every process, the protected ones included. It writes the share of all logical
+  CPUs used by everything except the WSL2 virtual machine and the idle process, and the
+  busiest processes. The virtual machine's CPU time is attributed to `vmmemWSL` there (360 % of
+  one CPU for four busy guest threads in a check), which Get-Process cannot read either.
+- `run_suite.py --host-load FILE` waits before every case until the samples of the last three
+  minutes are below 8 %, the per-sample threshold of D-083's start gate, which was chosen
+  before any timing was looked at. It records the samples that overlap the case in
+  `machine.host_load` and measures a case again when one of them reached the limit
+  (`--attempts`, default 3, after which the record is kept and marked). The discarded record
+  stays next to the new one. The report lists a kept case above the limit as not comparable,
+  as it does for battery and suspend.
+- Everything outside the virtual machine counts, Windows' memory compression included (20 to
+  60 % of one CPU in the checks, while the virtual machine started and the user was active).
+  Some of it may be caused by the case itself. Counting it can only hold a case back or
+  repeat it, never make a disturbed case look clean.
+
+*Checks.* GPU work in WSL2 is serviced by the Windows kernel and the NVIDIA driver, but it
+does not appear as host load: with the GPU at 99 % from WSL2, `System` used 9 to 11 % of one
+CPU, against 13.7 % before. So the gate does not hold back the GPU engines more than the CPU
+engines. `tests/test_benchmark_tools.py` covers the rules. End to end, on the smoke suite: at
+a limit of 20 % with the host at 20 to 23 % (the user active), three of the four cases were
+discarded once and kept and marked on their second attempt; at 90 % nothing was repeated.
+
+*Consequences.* None of the 51 records of the first D-083 run is used: the 32 that overlap
+no busy minute only show that the readable processes were quiet. They are kept in
+`reports/raw/_cc_D083_first_run/` with that run's monitor log, and the three CCSD suites run
+again with the gate. A suite can now wait a long time while someone uses the machine;
+`--host-timeout` (12 h) stops it, and `--resume` continues. The MP2 and SCF suites were
+measured without the gate.

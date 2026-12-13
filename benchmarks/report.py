@@ -181,9 +181,14 @@ def load(directory: str) -> list[dict[str, Any]]:
         }
         m = rec.get("machine") or {}
         probes = [x for x in (m.get("cpu_probe_start"), m.get("cpu_probe_end")) if x]
+        host = m.get("host_load") or {}
         row.update({
             "machine_recorded": bool(m),
             "machine_valid": m.get("valid") if m else None,
+            "host_load_max": host.get("max_percent"),
+            "host_load_mean": host.get("mean_percent"),
+            "host_load_limit": host.get("limit_percent"),
+            "host_load_busiest": host.get("busiest"),
             "ac_online": (m.get("power_start") or {}).get("ac_online"),
             "battery_percent": (m.get("power_start") or {}).get("battery_percent"),
             "on_battery_fraction": m.get("on_battery_fraction"),
@@ -265,6 +270,18 @@ def _hardware_line() -> str:
         return "see reports/hardware_profile_*.md"
 
 
+def not_comparable(row: dict[str, Any]) -> Optional[str]:
+    """Why a case was not measured in a normal machine state (it then ran ...), or ``None``."""
+    if row.get("machine_valid") is False:
+        return (f"suspended for {row['suspended_s']:.0f} s" if (row.get("suspended_s") or 0) > 1
+                else "on battery")
+    top, limit = row.get("host_load_max"), row.get("host_load_limit")
+    if top is not None and limit is not None and top >= limit:
+        return (f"while other programs used up to {top:.0f} % of the CPUs "
+                f"({row.get('host_load_busiest') or '?'})")
+    return None
+
+
 def _machine_lines(ok: list[dict[str, Any]]) -> list[str]:
     """Protocol lines about the state of the machine during the measurements."""
     out: list[str] = []
@@ -282,11 +299,23 @@ def _machine_lines(ok: list[dict[str, Any]]) -> list[str]:
     if missing:
         text += f"; {missing} older records carry no state information"
     out.append(text + ".")
-    for r in bad:
-        why = (f"suspended for {r['suspended_s']:.0f} s" if (r.get("suspended_s") or 0) > 1
-               else "on battery")
-        out.append(f"- **Not comparable:** {r['system']}/{r['basis']} {r['method']} "
-                   f"{r['engine']} ran {why}; its timings are listed but should be ignored.")
+    hosted = [r for r in rec if r.get("host_load_max") is not None]
+    if hosted:
+        tops = [r["host_load_max"] for r in hosted]
+        limits = sorted({r["host_load_limit"] for r in hosted if r.get("host_load_limit")})
+        text = (f"- Load of the host by other programs (Windows processes outside the WSL2 "
+                f"virtual machine, `scripts/host_load.ps1`), highest sample during each case: "
+                f"median {statistics.median(tops):.1f} %, at most {max(tops):.1f} % of the CPUs")
+        if limits:
+            text += f"; limit {', '.join(f'{x:g}' for x in limits)} %"
+        if len(hosted) < len(rec):
+            text += f"; {len(rec) - len(hosted)} cases have no host-load record"
+        out.append(text + ".")
+    for r in rec:
+        why = not_comparable(r)
+        if why:
+            out.append(f"- **Not comparable:** {r['system']}/{r['basis']} {r['method']} "
+                       f"{r['engine']} ran {why}; its timings are listed but should be ignored.")
     probes = [r["cpu_probe_min"] for r in rec if r.get("cpu_probe_min")]
     if probes:
         med = statistics.median(probes)
@@ -745,7 +774,8 @@ CSV_COLUMNS = ["method", "xc", "system", "basis", "engine", "limits", "nao", "no
                "rss_peak_gib", "vram_peak_gib", "vram_baseline_gib", "gpu_energy_j",
                "loadavg_start", "ac_online", "battery_percent", "on_battery_fraction",
                "suspended_s", "cpu_probe_start", "cpu_probe_end", "gpu_probe_sgemm",
-               "gpu_probe_dgemm", "machine_valid",
+               "gpu_probe_dgemm", "machine_valid", "host_load_max", "host_load_mean",
+               "host_load_limit",
                "openblas_coretype", "max_memory_mb", "gpu4pyscf_contraction", "what_ran", "error",
                "started",
                "file"]

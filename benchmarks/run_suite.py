@@ -11,6 +11,12 @@ that they do not compete for the machine.  A case that fails or times out is
 recorded as such and the suite continues.  ``--resume`` skips cases that
 already have a successful record.
 
+The runner waits for mains power before every case and measures a case again
+when it lost mains power or the machine slept.  With ``--host-load FILE`` it
+also waits until other programs have left the machine alone for a few minutes
+and measures a case again when they did not during the case; under WSL2 those
+programs run on the Windows host, where ``scripts/host_load.ps1`` writes FILE.
+
 Engine names may carry an environment variant, ``engine@variant``:
 
 ``@stock``   the BLAS kernel selection is left to the library (no
@@ -166,18 +172,23 @@ SUITES: dict[str, tuple[str, list[Case]]] = {
 }
 
 
-def _invalid_machine_state(path: str) -> Optional[str]:
-    """Why the record at ``path`` was not measured in a normal machine state, or ``None``."""
+def _invalid_machine_state(path: str) -> Optional[tuple[str, str]]:
+    """``(kind, reason)`` when the record at ``path`` was not measured in a normal machine
+    state, otherwise ``None``.  ``kind`` is ``"suspend"``, ``"battery"`` or ``"host"``."""
     try:
         with open(path, encoding="utf-8") as fh:
             m = json.load(fh).get("machine") or {}
     except (OSError, ValueError):
         return None
-    if m.get("valid", True):
-        return None
-    if m.get("suspended_s", 0) > 1.0:
-        return f"the machine was suspended for {m['suspended_s']:.0f} s during the case"
-    return "the machine ran on battery during the case"
+    if not m.get("valid", True):
+        if m.get("suspended_s", 0) > 1.0:
+            return "suspend", f"the machine was suspended for {m['suspended_s']:.0f} s during the case"
+        return "battery", "the machine ran on battery during the case"
+    host = m.get("host_load") or {}
+    if host.get("max_percent", 0.0) >= host.get("limit_percent", float("inf")):
+        return "host", (f"other programs on the host used up to {host['max_percent']:.0f} % of "
+                        f"the CPUs during the case ({host.get('busiest') or '?'})")
+    return None
 
 
 def _command(case: Case, out: str, repeats: int, max_memory_mb: int, suite: str) -> list[str]:
@@ -266,6 +277,20 @@ def main(argv: Optional[list[str]] = None) -> int:
                     help="minutes to wait for mains power before giving up")
     ap.add_argument("--no-gpu-probe", action="store_true",
                     help="skip the GPU speed probe that precedes every case (about 2 s each)")
+    ap.add_argument("--host-load", default=None, metavar="FILE",
+                    help="samples of the CPU load that other programs put on the host, written "
+                         "by scripts/host_load.ps1 on the Windows side of WSL2: wait before "
+                         "every case until the host has been quiet, record the load with the "
+                         "case and repeat a case during which it was not quiet")
+    ap.add_argument("--host-load-limit", type=float, default=8.0, metavar="PERCENT",
+                    help="share of the host's logical CPUs that other programs may use in any "
+                         "sample (default 8)")
+    ap.add_argument("--host-quiet-min", type=float, default=3.0, metavar="MIN",
+                    help="minutes below the limit before a case starts (default 3)")
+    ap.add_argument("--host-timeout", type=float, default=720.0, metavar="MIN",
+                    help="minutes to wait for a quiet host before giving up (default 720)")
+    ap.add_argument("--attempts", type=int, default=3,
+                    help="measurements of a case before a disturbed record is kept and marked")
     args = ap.parse_args(argv)
 
     if args.list or not args.suite:
@@ -295,7 +320,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         print(head, flush=True)
         t0 = time.time()
         entry: dict[str, Any] = {"case": case.ident, "status": "ok"}
-        for attempt in range(3):
+        for attempt in range(max(1, args.attempts)):
             if not args.allow_battery:
                 try:
                     waited = machine_state.wait_for_ac(args.battery_timeout * 60.0,
@@ -304,7 +329,18 @@ def main(argv: Optional[list[str]] = None) -> int:
                     raise SystemExit(f"{exc}; stopping (use --resume to continue later)")
                 if waited:
                     entry["waited_for_mains_s"] = entry.get("waited_for_mains_s", 0.0) + waited
+            if args.host_load:
+                try:
+                    waited = machine_state.wait_for_quiet_host(
+                        args.host_load, args.host_load_limit, args.host_quiet_min * 60.0,
+                        args.host_timeout * 60.0, log=lambda m: print(m, flush=True))
+                except TimeoutError as exc:
+                    raise SystemExit(f"{exc}; stopping (use --resume to continue later)")
+                if waited:
+                    entry["waited_for_quiet_host_s"] = (entry.get("waited_for_quiet_host_s", 0.0)
+                                                        + waited)
             gpu = None if args.no_gpu_probe else _gpu_probe()
+            t_case = time.time()
             try:
                 proc = subprocess.run(_command(case, out, args.repeats, args.max_memory_mb,
                                                args.suite),
@@ -326,23 +362,34 @@ def main(argv: Optional[list[str]] = None) -> int:
                 print("    TIMEOUT", flush=True)
             if gpu is not None:
                 _add_to_machine_record(out, gpu_probe_start=gpu)
+            if args.host_load:
+                host = machine_state.host_load_record(args.host_load, t_case, time.time(),
+                                                      args.host_load_limit)
+                if host is not None:
+                    _add_to_machine_record(out, host_load=host)
             why = _invalid_machine_state(out)
-            if why is None or args.allow_battery or attempt == 2:
+            tolerated = (why is not None and why[0] in ("battery", "suspend")
+                         and args.allow_battery)
+            if why is None or tolerated or attempt == max(1, args.attempts) - 1:
                 if why is not None:
-                    entry["machine_state"] = why
-                    print(f"    NOTE: {why}; record kept and marked", flush=True)
+                    entry["machine_state"] = why[1]
+                    print(f"    NOTE: {why[1]}; record kept and marked", flush=True)
                 break
-            # the case lost mains power or slept: keep the evidence, measure again
+            # the case lost mains power, slept or shared the machine: keep the evidence,
+            # measure again
             os.replace(out, out[:-5] + f".discarded{attempt + 1}")
-            entry.setdefault("discarded", []).append(why)
-            print(f"    {why}: record discarded, repeating the case", flush=True)
+            entry.setdefault("discarded", []).append(why[1])
+            print(f"    {why[1]}: record discarded, repeating the case", flush=True)
         entry["seconds"] = time.time() - t0
         log.append(entry)
         time.sleep(max(0.0, args.pause))
     summary = {"suite": args.suite, "description": SUITES[args.suite][0],
                "started": time.strftime("%Y-%m-%dT%H:%M:%S%z", time.localtime(t_suite)),
                "seconds": time.time() - t_suite, "repeats": args.repeats,
-               "max_memory_mb": args.max_memory_mb, "cases": log}
+               "max_memory_mb": args.max_memory_mb, "attempts": args.attempts,
+               "host_load": ({"file": args.host_load, "limit_percent": args.host_load_limit,
+                              "quiet_min": args.host_quiet_min} if args.host_load else None),
+               "cases": log}
     with open(os.path.join(out_dir, "_suite.json"), "w", encoding="utf-8") as fh:
         json.dump(summary, fh, indent=1)
     failed = [e for e in log if e["status"] != "ok"]
