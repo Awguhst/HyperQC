@@ -63,6 +63,8 @@ Concrete, small-to-medium items. Larger directions are in `ROADMAP.md`.
       Not investigated.
 - [ ] A benchmark that forces the out-of-core DF-MP2 path: in `mp2-memory` the fitted tensor
       (0.18 GiB) fits under the smallest RAM limit (0.25 GiB).
+- [ ] Repeat the three CCSD suites in one pass at one commit with the host-load gate
+      (D-083, D-084); the documented CCSD rows mix times of day.
 - [ ] More than one warm run for the naphthalene CCSD cases, and a second look at the cases
       whose CPU probe was low (the reports name them).
 

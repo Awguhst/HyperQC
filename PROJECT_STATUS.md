@@ -1,6 +1,6 @@
 # Project status
 
-Last updated 2026-12-12. Version 0.1.0.dev0, pre-alpha. Nothing has been published; all
+Last updated 2026-12-13. Version 0.1.0, pre-alpha. Nothing has been published; all
 commits are local.
 
 ## In one paragraph
@@ -28,7 +28,7 @@ faster of two GPU4PySCF configurations. Geometric mean with the range in parenth
 | DF-MP2, verified float32, against GPU4PySCF float32 | 1.75 times faster (1.43 to 2.48) |
 | DF-MP2, verified float32, against PySCF | 3.25 times faster (1.41 to 5.02) |
 | DF-CCSD, float64, against PySCF | 7.26 times faster (3.76 to 14.94, five systems). GPU4PySCF has no DF-CCSD |
-| Conventional CCSD, float64, against PySCF | 1.73 times (0.83 to 2.56, five systems): 2.3 to 2.6 on the three mid-size systems, 1.4 on the largest at a tight `max_memory`, slower on the smallest, which is left to PySCF |
+| Conventional CCSD, float64, against PySCF | 1.73 times (0.83 to 2.56, five systems): 2.3 to 2.6 on the three mid-size systems, 1.4 on the largest at a tight `max_memory`, 0.83 on the smallest, which is left to PySCF and runs as fast as PySCF when the two are measured side by side (D-083) |
 | Conventional CCSD, float64, against GPU4PySCF | 6.95 times faster (1.83 to 25.7, three systems); GPU4PySCF's CCSD is slower than PySCF on this machine |
 | CCSD with float32 increments | no gain over float64; at the largest size the mode runs the ladder in float64 |
 | DF-RHF and DF-RKS against GPU4PySCF | no gain: HyperQC delegates to it (0.95 to 1.01 and 0.86 to 1.00 times) |
@@ -43,7 +43,7 @@ faster of two GPU4PySCF configurations. Geometric mean with the range in parenth
 |---|---|
 | At least 1.2x over GPU4PySCF on selected workloads | Met for DF-MP2 (1.42x to 2.80x in float64, 1.43x to 2.48x in float32). Met in the letter for conventional CCSD (1.83x to 25.7x), where GPU4PySCF is itself slower than PySCF here. Not met for SCF, which is delegated to GPU4PySCF |
 | Higher speed-ups from hybrid execution, mixed precision, memory tiling | Hybrid float64 DF-MP2: 1.59x to 2.30x over HyperQC's CPU-only mode. Verified float32 DF-MP2: 3.25x over the best PySCF configuration. CCSD: the gain comes from dividing each iteration between the devices by term; float32 adds none. Memory tiling works and costs 1.14x to 1.26x under the VRAM limits measured |
-| Outperform multithreaded PySCF | DF-MP2: 1.20x to 2.17x. DF-CCSD: 3.8x to 14.9x. Conventional CCSD: 1.4x to 2.6x on four systems, 0.83x on the smallest. SCF: only through GPU4PySCF, on the larger systems |
+| Outperform multithreaded PySCF | DF-MP2: 1.20x to 2.17x. DF-CCSD: 3.8x to 14.9x. Conventional CCSD: 1.4x to 2.6x on four systems, 0.83x on the smallest (equal when measured side by side, D-083). SCF: only through GPU4PySCF, on the larger systems |
 | No silent loss of accuracy | Met: float64 by default; every reduced-precision result carries a measured error and `balanced` reverts to float64 when its tolerance is exceeded |
 | Universal acceleration of PySCF | **Not met.** Three method families are accelerated; the rest falls back with a warning (`COMPATIBILITY.md`) |
 

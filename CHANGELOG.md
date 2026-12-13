@@ -1,8 +1,8 @@
 # Changelog
 
-## 0.1.0.dev0 (unreleased)
+## 0.1.0 (2026-12-13)
 
-First development snapshot. Nothing has been published.
+First release.
 
 ### Added
 - Hardware discovery, calibration and capability budgets; `hyperqc doctor | hardware |

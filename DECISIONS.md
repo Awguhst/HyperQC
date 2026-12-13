@@ -800,6 +800,12 @@ not known; the CPU probes of the evening cases are lower than those of the morni
 the documents then take all CCSD numbers from that pass. Re-measuring only the baselines
 that look too fast would be selecting data.
 
+*Addendum, 2026-12-13.* The repetition was not completed. The first run was disturbed by
+other programs (D-084), and the gated run was stopped after its first case at the user's
+request. The documents keep the CCSD numbers of the 2026-12-12 round and say that they mix
+times of day. The records of both runs are in `reports/raw/_cc_D083_first_run/` and
+`reports/raw/_cc_D083_gated_stopped/`.
+
 ### D-084 The suite runner waits for a quiet host and repeats a case measured on a busy one (adopted)
 *The observation.* The first run of D-083 (2026-12-12 23:27 to 01:54, commit `1292213`, all
 three CCSD suites) started when a monitor on the Windows side had seen less than 5 % CPU load

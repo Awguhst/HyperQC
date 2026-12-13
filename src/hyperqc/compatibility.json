@@ -1,5 +1,5 @@
 {
- "hyperqc_version": "0.1.0.dev0",
+ "hyperqc_version": "0.1.0",
  "statuses": {
   "fully_accelerated": "Fully accelerated",
   "partially_accelerated": "Partially accelerated",

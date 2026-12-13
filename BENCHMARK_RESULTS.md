@@ -65,7 +65,10 @@ What the tables show:
   three tuned-PySCF cases for naphthalene and the `cc-small` suite, which were added during
   the round. The HyperQC rows were therefore measured up to twelve hours after the baselines
   they are compared with, on the same machine; the speed probes of every case are in the
-  reports.
+  reports. In the one case checked, the machine was 20 to 40 % slower in the evening, when
+  the HyperQC rows ran, than when the baseline was measured, so a single CCSD ratio may be
+  off by that much. A repetition of the three CCSD suites in one pass (D-083) was stopped
+  unfinished on 2026-12-13.
 - The superseded HyperQC records are kept in `reports/raw/_cc_before_D079/`,
   `_cc_before_D080/` and `_cc_before_D081/`, outside the reports.
 
@@ -82,7 +85,8 @@ What the tables show:
 - **Conventional CCSD in float64:** 2.3 to 2.6 times faster than the best PySCF configuration
   on the three mid-size systems; 1.4 times on the largest at `max_memory` = 3000 MB, where
   the memory limit slows the CPU part down (2.0 times at 4000 MB); 0.83 times on the
-  smallest, which HyperQC leaves to PySCF. Geometric mean over the five: 1.73. GPU4PySCF's
+  smallest, which HyperQC leaves to PySCF (machine drift: measured side by side, the two are
+  equally fast, D-083). Geometric mean over the five: 1.73. GPU4PySCF's
   CCSD is slower than PySCF on this machine in all three systems measured (0.03 to 0.77
   times), so being 1.8 to 26 times faster than GPU4PySCF means little here.
 - **Float32 increments bring no gain for CCSD.** Where they run, `balanced` is within scatter

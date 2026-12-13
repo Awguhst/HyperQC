@@ -1,7 +1,7 @@
 cff-version: 1.2.0
 message: "If you use HyperQC, please cite PySCF (and GPU4PySCF when SCF is delegated to it) and refer to this repository."
 title: "HyperQC: adaptive heterogeneous CPU+GPU acceleration runtime for PySCF"
-version: 0.1.0.dev0
+version: 0.1.0
 type: software
 license: Apache-2.0
 authors:

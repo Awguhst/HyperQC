@@ -17,7 +17,7 @@ from typing import Any
 
 from .config import Config, config_context, configure, get_config
 
-__version__ = "0.1.0.dev0"
+__version__ = "0.1.0"
 
 __all__ = [
     "__version__", "Config", "configure", "get_config", "config_context",
