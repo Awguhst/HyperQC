@@ -48,8 +48,8 @@ Topic strings below are the ones used in the `topics` field of the catalogue.
 1. `huang2026_df-adaptive-precision-int8` - precision tied to SCF convergence.
 2. `pokhilko2018_single-precision-cc` (preprint is CC BY; fetch manually) - the case for
    FP32 correlated methods with FP64 clean-up.
-3. `laqua2021_mixed-precision-snk` (CC BY; fetch manually) - FP32-dominant SCF on a
-   gaming GPU.
+3. `laqua2021_mixed-precision-snk` (CC BY; read in the publisher's HTML version) -
+   FP32-dominant SCF on a gaming GPU.
 
 ## Mixed-precision linear algebra
 1. `higham2022_mixed-precision-nla` - the survey; use it as the reference for error bounds.
@@ -92,8 +92,8 @@ Topic strings below are the ones used in the `topics` field of the catalogue.
 
 ## Numerical stability
 1. `higham2022_mixed-precision-nla` - when low precision plus correction is provably safe.
-2. `fasi2021_tensor-core-numerics` (CC BY; fetch manually) - what Tensor Cores actually
-   compute.
+2. `fasi2021_tensor-core-numerics` (CC BY; read in the PubMed Central HTML version) -
+   what Tensor Cores actually compute.
 3. `knizia2011_numerical-stability` (paywalled, not yet read) - a stability-testing method
    for quantum-chemistry codes.
 

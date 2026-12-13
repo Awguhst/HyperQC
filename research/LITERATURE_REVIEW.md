@@ -11,8 +11,8 @@ strong as that depth:
 
 | Depth | Sources |
 |---|---|
-| Full text, targeted sections | `wu2024_gpu4pyscf`, `li2024_gpu4pyscf-intro`, `huang2026_df-adaptive-precision-int8`, `eriksen2016_mixed-precision-openacc`, `kawai2026_openmx-gemmul8`, `deprince2011_ccd-gpu` |
-| Abstract only | all other papers with an abstract (including `pokhilko2018_single-precision-cc`, `laqua2021_mixed-precision-snk`, `qi2023_hybrid-cpu-gpu-hf`, whose PDFs could not be obtained) |
+| Full text, targeted sections | `wu2024_gpu4pyscf`, `li2024_gpu4pyscf-intro`, `huang2026_df-adaptive-precision-int8`, `eriksen2016_mixed-precision-openacc`, `kawai2026_openmx-gemmul8`, `deprince2011_ccd-gpu`; in their HTML versions (2026-12-13) `laqua2021_mixed-precision-snk`, `fasi2021_tensor-core-numerics` |
+| Abstract only | all other papers with an abstract (including `pokhilko2018_single-precision-cc`, `augonnet2011_starpu`, whose open copies refuse scripted requests, and `qi2023_hybrid-cpu-gpu-hf`, which has none) |
 | Title and bibliographic record only | `deprince2014_df-ccsd-gpu`, `kaliman2017_libxm-tensor-contractions`, `knizia2011_numerical-stability`, `vysotskiy2011_single-precision-correlation`, `olivaresamaya2010_mixed-precision-rimp2`, `luehr2011_dynamic-precision-eri` |
 | Official documentation, relevant sections | all `doc:` entries |
 
@@ -129,8 +129,10 @@ strongly, so the numbers are given with their locations.
   insignificant", and clean-up iterations in double precision recover the FP64 result
   (preprint abstract; full text not obtained) [pokhilko2018_single-precision-cc].
 - Seminumerical exchange with pure-FP32 builds during the SCF and one mixed-precision
-  build: maximum error 1.8 micro-Eh, a sevenfold speedup on a GTX 1080 Ti, and 4-7x for
-  the whole SCF (abstract) [laqua2021_mixed-precision-snk].
+  build: "significantly smaller errors (1.8 µEh at most)" than pure FP32 and "up to 7×
+  speedups" within the SCF on a GTX 1080 Ti (Sec. IV.B; Table IV: 1.82 µEh and 7.42x for
+  (DNA)4/TZVP); up to 7x for the whole SCF (Sec. VI; the abstract says 4-7x)
+  [laqua2021_mixed-precision-snk].
 - Adaptive precision for DF exchange in GPU4PySCF: J in FP64; K with INT8-emulated FP64
   GEMM whose accuracy level follows the relative SCF energy change; native FP64 once
   nearly converged (algorithm summary). Up to 204% faster on an RTX 4090 and 364% on an
@@ -272,7 +274,10 @@ pattern: low precision for the bulk, higher precision for accumulation or a fina
 [haidar2020_tensor-core-iterative-refinement], [higham2022_mixed-precision-nla]).
 Tensor Core arithmetic is a separate concern: its intermediate precision, rounding and
 accumulation order "are not documented by NVIDIA" and had to be determined by experiment
-[fasi2021_tensor-core-numerics] (abstract). cuBLAS documents only that TF32 input
+[fasi2021_tensor-core-numerics]. NVIDIA's documentation, as quoted there, calls "the
+accumulation order, rounding and handling of subnormal inputs" unspecified; on the V100 the
+additions round towards zero, the partial products are accumulated starting from the
+largest in magnitude, and only the final result of a dot product is normalized (Results). cuBLAS documents only that TF32 input
 conversions round to nearest even [doc:nvidia_cublas], and CuPy leaves TF32 off by
 default [doc:cupy_environment-variables]. [knizia2011_numerical-stability] is catalogued
 as the methodological reference but was not read.

@@ -622,13 +622,13 @@
    "access": "open-access",
    "license": "CC BY 4.0",
    "downloaded": null,
-   "verified_via": "crossref",
+   "verified_via": "crossref+publisher-fulltext-html",
    "topics": [
     "Mixed/single-precision quantum chemistry",
     "HF/DFT on GPUs"
    ],
-   "relevance": "Mixed FP32/FP64 seminumerical exchange: pure-FP32 exchange builds during the SCF plus one mixed-precision build give a maximum error of 1.8 micro-Eh and 4-7x whole-SCF speedups on a GTX 1080 Ti gaming GPU (abstract). Direct evidence for FP32-dominant SCF on consumer hardware.",
-   "note": "PDF not downloaded: the article is CC BY at AIP but the publisher refused scripted requests (HTTP 403). Claims rest on the abstract as returned by Crossref."
+   "relevance": "Mixed FP32/FP64 seminumerical exchange: pure-FP32 exchange builds during the SCF plus one mixed-precision build give a maximum error of 1.8 micro-Eh and up to 7x speedups within the SCF on a GTX 1080 Ti gaming GPU (Sec. IV.B, Table IV; the abstract gives 4-7x for the whole SCF). Direct evidence for FP32-dominant SCF on consumer hardware.",
+   "note": "Full text read on 2026-12-13 in the publisher's HTML version, reached through doi.org (the PDF and scripted requests to the article URL were refused). Sec. IV.B: 'significantly smaller errors (1.8 µEh at most) while providing the performance of full fp32 execution (i.e., up to 7× speedups) within the SCF'; Table IV: 1.82 µEh and 7.42x for (DNA)4/TZVP; Sec. VI: 'up to 7× speedups for the whole SCF on typical \"gaming\" GPUs (1080Ti)'. No PDF stored."
   },
   {
    "id": "kawai2026_openmx-gemmul8",
@@ -755,13 +755,13 @@
    "access": "open-access",
    "license": "CC BY 4.0",
    "downloaded": null,
-   "verified_via": "crossref",
+   "verified_via": "crossref+pmc-fulltext-html",
    "topics": [
     "Numerical stability",
     "Mixed-precision linear algebra"
    ],
    "relevance": "Experimental characterisation of Tensor Core arithmetic (intermediate precision, rounding, accumulation order), which NVIDIA does not document. Background for treating TF32/Tensor Core GEMM as a non-IEEE kernel whose error must be measured, not assumed.",
-   "note": "PDF not downloaded: the article is CC BY at PeerJ but the publisher and Europe PMC refused scripted requests (HTTP 403). Claims rest on the abstract as returned by Crossref."
+   "note": "Full text read on 2026-12-13 in the PubMed Central HTML version (PMC7959640; the PDF downloads were refused). NVIDIA's documentation, quoted in the introduction: 'The accumulation order, rounding and handling of subnormal inputs is unspecified.' Results for the V100: the additions of the block FMA are performed in round-towards-zero, the partial products are accumulated 'starting from the largest value in magnitude', and 'only the final result of the dot product is normalized'. No PDF stored."
   },
   {
    "id": "knizia2011_numerical-stability",

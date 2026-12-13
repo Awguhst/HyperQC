@@ -11,8 +11,11 @@ Concrete, small-to-medium items. Larger directions are in `ROADMAP.md`.
 - [x] Run the tests with other PySCF releases: 2.8.0 to 2.15.1 share the digest of D-082;
       PySCF 2.10 or later is required (D-085). Repeat for each new release.
 - [ ] Run the test suite with Python 3.10 and 3.11.
-- [ ] Spot-check the remaining literature entries that were catalogued from bibliographic
-      records only (`research/references/README.md`).
+- [ ] Literature catalogued without its full text: OpenAlex lists open copies for four of the
+      eleven entries; two of them have been read (2026-12-13). The open copies of
+      `augonnet2011_starpu` (HAL) and `pokhilko2018_single-precision-cc` (ChemRxiv) refuse
+      scripted requests and need a browser; the other seven are paywalled without an open
+      copy and stay at abstract or bibliographic record.
 
 ## Performance
 - [ ] Cache the hardware profile on disk (keyed by stable hardware facts, with an expiry), and
