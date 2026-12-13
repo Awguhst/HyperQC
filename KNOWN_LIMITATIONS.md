@@ -68,7 +68,12 @@ status of every method is in `COMPATIBILITY.md`; open research questions are in
   first. HyperQC
   warns once per calculation when PySCF's blocks fall below an eighth of the virtual orbitals
   and records the smallest block in `hyperqc_info["memory"]`; it does not change the limit
-  (`docs/performance_tuning.md`, section 3; `DECISIONS.md`, D-078).
+  (`docs/performance_tuning.md`, section 3; `DECISIONS.md`, D-078). The same rule decides
+  whether PySCF transforms the CCSD integrals in memory or on disk, and that has no warning
+  yet. In a process that had run DF-RHF, DFT and DF-MP2 on benzene/cc-pVTZ through HyperQC,
+  the resident set was 2.0 GB, and CCSD on benzene/cc-pVDZ at 3000 MB transformed on disk and
+  took 12.2 to 13.4 s, against 7.0 to 8.0 s in a fresh process and 7.1 s in that process at
+  4000 MB (2026-12-13, outside the benchmark suites).
 - **CCSD ladder integrals must fit in VRAM.** The fast (symmetric) plan holds `2 P^2` numbers,
   `P = nvir (nvir + 1) / 2`, and needs `3 P^2` while it is built: by the planner's conditions
   roughly 150 to 160 virtual orbitals in float64 and 185 to 190 in float32 within the
