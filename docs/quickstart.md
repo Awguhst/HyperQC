@@ -104,5 +104,6 @@ hyperqc calibrate       measure device rates (--full, --write DIR)
 hyperqc validate        compare with PySCF on small molecules
 hyperqc benchmark       quick DF-MP2 comparison in this process
 hyperqc report DIR      build Markdown/CSV/JSON/PNG reports from benchmark records
+                        (source checkout only: benchmarks/report.py is not installed)
 hyperqc compatibility   method status table (--json, --write)
 ```

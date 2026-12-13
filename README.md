@@ -125,7 +125,7 @@ hyperqc hardware        hardware profile
 hyperqc calibrate       measure device rates
 hyperqc validate        compare with PySCF on small molecules
 hyperqc benchmark       quick DF-MP2 comparison
-hyperqc report DIR      build reports from benchmark records
+hyperqc report DIR      build reports from benchmark records (source checkout only)
 hyperqc compatibility   method status table
 ```
 

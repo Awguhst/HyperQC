@@ -2,10 +2,19 @@
 from __future__ import annotations
 
 import json
+import os
 
 import pytest
 
 from hyperqc import cli
+
+# `hyperqc report` runs benchmarks/report.py from the source repository; an installed
+# package (not an editable install) has no benchmarks/ next to it.
+_IN_SOURCE_CHECKOUT = os.path.isfile(os.path.join(
+    os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(cli.__file__)))),
+    "benchmarks", "report.py"))
+needs_source_checkout = pytest.mark.skipif(
+    not _IN_SOURCE_CHECKOUT, reason="`hyperqc report` needs the source repository")
 
 
 def test_doctor_reports_the_installation(capsys):
@@ -48,11 +57,19 @@ def test_quick_benchmark_runs(capsys):
     assert "PySCF" in out and "HyperQC cpu" in out and "vs PySCF" in out
 
 
+@needs_source_checkout
 def test_report_needs_records(tmp_path, capsys):
     assert cli.main(["report", str(tmp_path), "--no-figures"]) == 1
     assert "no case records" in capsys.readouterr().err
 
 
+@pytest.mark.skipif(_IN_SOURCE_CHECKOUT, reason="checks an installed package")
+def test_report_outside_a_source_checkout_says_so(tmp_path, capsys):
+    assert cli.main(["report", str(tmp_path), "--no-figures"]) == 1
+    assert "needs the source repository" in capsys.readouterr().err
+
+
+@needs_source_checkout
 def test_report_from_a_record(tmp_path, capsys):
     rec = {"case": {"system": "water", "basis": "cc-pvdz", "method": "df-mp2", "engine": "pyscf",
                     "frozen_core": True},
